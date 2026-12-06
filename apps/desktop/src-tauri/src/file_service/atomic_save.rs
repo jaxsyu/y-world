@@ -69,3 +69,18 @@ pub fn check_conflict(path: &Path, baseline: &FileFingerprint) -> Result<(), Sav
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[test]
+    fn atomic_write_replaces_file() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("doc.md");
+        fs::write(&path, b"before").unwrap();
+        atomic_write(&path, b"after").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"after");
+    }
+}

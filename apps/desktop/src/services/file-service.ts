@@ -16,7 +16,18 @@ export interface RecoveryListing {
   snapshotId: string;
   fileId: string;
   sourcePathHint: string;
+  sourcePath: string;
   conflict?: "sourceChanged" | "sourceMissing" | null;
+}
+
+export interface RecentEntryDto {
+  path: string;
+  displayName: string;
+  openedAtUnix: number;
+}
+
+export async function getFileMeta(fileId: string): Promise<OpenedFileDto> {
+  return tauriInvoke<OpenedFileDto>("get_file_meta", { fileId });
 }
 
 export async function pickOpenFiles(): Promise<OpenedFileDto[]> {
@@ -67,4 +78,43 @@ export async function writeRecoverySnapshot(
 
 export async function listRecoverySnapshots(): Promise<RecoveryListing[]> {
   return tauriInvoke<RecoveryListing[]>("list_recovery_snapshots");
+}
+
+export async function readRecoverySnapshot(
+  snapshotId: string,
+): Promise<Uint8Array> {
+  const bytes = await tauriInvoke<number[]>("read_recovery_snapshot", {
+    snapshotId,
+  });
+  return Uint8Array.from(bytes);
+}
+
+export async function dismissRecoverySnapshot(
+  snapshotId: string,
+): Promise<void> {
+  await tauriInvoke("dismiss_recovery_snapshot", { snapshotId });
+}
+
+export async function listRecents(): Promise<RecentEntryDto[]> {
+  return tauriInvoke<RecentEntryDto[]>("list_recents");
+}
+
+export async function takePendingOpenPaths(): Promise<string[]> {
+  return tauriInvoke<string[]>("take_pending_open_paths");
+}
+
+export async function closeFileSession(fileId: string): Promise<void> {
+  await tauriInvoke("close_file_session", { fileId });
+}
+
+export async function writeAssetRelative(
+  fileId: string,
+  relativePath: string,
+  bytes: Uint8Array,
+): Promise<void> {
+  await tauriInvoke("write_asset_relative", {
+    fileId,
+    relativePath,
+    bytes: Array.from(bytes),
+  });
 }

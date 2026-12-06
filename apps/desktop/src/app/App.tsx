@@ -1,5 +1,5 @@
-import { DevShell } from "@/components/DevShell";
+import { AppShell } from "@/components/AppShell";
 
 export function App() {
-  return <DevShell />;
+  return <AppShell />;
 }

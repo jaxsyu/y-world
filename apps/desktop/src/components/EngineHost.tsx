@@ -1,27 +1,78 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import type { Locale } from "@/app/i18n";
+import { t } from "@/app/i18n";
 import type { OpenedFile } from "@/core/document-engine";
-import { readFileBytes } from "@/services/file-service";
+import type { OutlineItem } from "@/core/document-engine";
+import {
+  decodeMarkdownBytes,
+  encodeMarkdownUtf8,
+} from "@/core/markdown-encoding";
+import {
+  getMarkdownTabState,
+  setMarkdownTabState,
+} from "@/core/markdown-tab-cache";
+import {
+  joinFrontMatter,
+  markdownOutlineFromBody,
+  splitFrontMatter,
+} from "@/core/markdown-front-matter";
 import { MarkdownSpike } from "@/features/markdown/markdown-engine";
-import { DocxSpike } from "@/features/docx/docx-engine";
-import { PdfSpike } from "@/features/pdf/pdf-engine";
 import { useAppStore } from "@/app/store";
-import { notifyEdit, saveFileBytes } from "@/services/file-service";
+import {
+  notifyEdit,
+  readFileBytes,
+  saveFileBytes,
+  writeRecoverySnapshot,
+} from "@/services/file-service";
+
+const DocxSpike = lazy(() =>
+  import("@/features/docx/docx-engine").then((m) => ({ default: m.DocxSpike })),
+);
+const PdfSpike = lazy(() =>
+  import("@/features/pdf/pdf-engine").then((m) => ({ default: m.PdfSpike })),
+);
 
 interface EngineHostProps {
   file: OpenedFile;
+  locale: Locale;
+  findQuery: string;
+  onOutlineChange: (items: OutlineItem[]) => void;
+  onRegisterOutlineNavigator?: (
+    handler: ((item: OutlineItem) => void) | null,
+  ) => void;
 }
 
-export function EngineHost({ file }: EngineHostProps) {
+export function EngineHost({
+  file,
+  locale,
+  findQuery,
+  onOutlineChange,
+  onRegisterOutlineNavigator,
+}: EngineHostProps) {
   const [bytes, setBytes] = useState<Uint8Array | null>(null);
-  const [markdown, setMarkdown] = useState("");
+  const [markdownBody, setMarkdownBody] = useState("");
+  const [frontMatter, setFrontMatter] = useState<string | null>(null);
+  const [encodingError, setEncodingError] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const baselineSerialized = useRef<string | null>(null);
+  const dirtyRef = useRef(false);
   const editGenerations = useAppStore((s) => s.editGenerations);
   const setEditGeneration = useAppStore((s) => s.setEditGeneration);
+  const setTabDirty = useAppStore((s) => s.setTabDirty);
+
+  const markDirty = useCallback(
+    (dirty: boolean) => {
+      dirtyRef.current = dirty;
+      setTabDirty(file.fileId, dirty);
+    },
+    [file.fileId, setTabDirty],
+  );
 
   useEffect(() => {
     let cancelled = false;
     setBytes(null);
     setError(null);
+    setEncodingError(false);
     void (async () => {
       try {
         const data = await readFileBytes(file.fileId);
@@ -30,7 +81,34 @@ export function EngineHost({ file }: EngineHostProps) {
         }
         setBytes(data);
         if (file.format === "markdown") {
-          setMarkdown(new TextDecoder().decode(data));
+          const cached = getMarkdownTabState(file.fileId);
+          if (cached) {
+            setFrontMatter(cached.frontMatter);
+            setMarkdownBody(cached.body);
+            baselineSerialized.current = cached.baselineSerialized;
+            onOutlineChange(markdownOutlineFromBody(cached.body));
+            markDirty(
+              joinFrontMatter(cached.frontMatter, cached.body) !==
+                cached.baselineSerialized,
+            );
+          } else {
+            const decoded = decodeMarkdownBytes(data);
+            if (!decoded.ok) {
+              setEncodingError(true);
+              return;
+            }
+            const split = splitFrontMatter(decoded.text);
+            setFrontMatter(split.frontMatter);
+            setMarkdownBody(split.body);
+            baselineSerialized.current = decoded.text;
+            onOutlineChange(markdownOutlineFromBody(split.body));
+            markDirty(false);
+            setMarkdownTabState(file.fileId, {
+              body: split.body,
+              frontMatter: split.frontMatter,
+              baselineSerialized: decoded.text,
+            });
+          }
         }
       } catch (e) {
         if (!cancelled) {
@@ -41,39 +119,98 @@ export function EngineHost({ file }: EngineHostProps) {
     return () => {
       cancelled = true;
     };
-  }, [file.fileId, file.format]);
+  }, [file.fileId, file.format, markDirty, onOutlineChange]);
 
-  const persistMarkdown = async (next: string) => {
-    setMarkdown(next);
-    const gen = await notifyEdit(file.fileId);
-    setEditGeneration(file.fileId, gen);
+  useEffect(() => {
+    if (!dirtyRef.current || !bytes) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        const gen = editGenerations[file.fileId] ?? 0;
+        let snapshotBytes = bytes;
+        if (file.format === "markdown") {
+          const serialized = joinFrontMatter(frontMatter, markdownBody);
+          snapshotBytes = encodeMarkdownUtf8(serialized);
+        }
+        await writeRecoverySnapshot(file.fileId, snapshotBytes, gen);
+      })();
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [
+    bytes,
+    editGenerations,
+    file.fileId,
+    file.format,
+    frontMatter,
+    markdownBody,
+  ]);
+
+  const persistMarkdown = async (body: string) => {
+    setMarkdownBody(body);
+    onOutlineChange(markdownOutlineFromBody(body));
+    const serialized = joinFrontMatter(frontMatter, body);
+    const isDirty = serialized !== baselineSerialized.current;
+    setMarkdownTabState(file.fileId, {
+      body,
+      frontMatter,
+      baselineSerialized: baselineSerialized.current ?? serialized,
+    });
+    markDirty(isDirty);
+    if (isDirty) {
+      const gen = await notifyEdit(file.fileId);
+      setEditGeneration(file.fileId, gen);
+    }
   };
 
   const saveMarkdown = async () => {
+    if (!dirtyRef.current) {
+      return;
+    }
+    const serialized = joinFrontMatter(frontMatter, markdownBody);
     const gen = editGenerations[file.fileId] ?? 0;
-    const body = new TextEncoder().encode(markdown);
+    const body = encodeMarkdownUtf8(serialized);
     const result = await saveFileBytes(file.fileId, body, gen);
     if (!result.ok) {
       setError(result.error ?? "save_failed");
       return;
     }
+    baselineSerialized.current = serialized;
+    setMarkdownTabState(file.fileId, {
+      body: markdownBody,
+      frontMatter,
+      baselineSerialized: serialized,
+    });
+    markDirty(false);
     setError(null);
   };
 
   const savePdfBytes = async (pdfBytes: Uint8Array) => {
     const bumped = await notifyEdit(file.fileId);
     setEditGeneration(file.fileId, bumped);
+    markDirty(true);
     const result = await saveFileBytes(file.fileId, pdfBytes, bumped);
     if (!result.ok) {
       setError(result.error ?? "save_failed");
+      return;
     }
+    markDirty(false);
   };
 
   if (error) {
-    return <p className="error">错误：{error}</p>;
+    return (
+      <p className="error">
+        {t(locale, "errorPrefix")}：{error}
+      </p>
+    );
   }
   if (!bytes) {
-    return <p>正在读取文件…</p>;
+    return <p>{t(locale, "loading")}</p>;
+  }
+  if (encodingError) {
+    return (
+      <p className="warn">{t(locale, "encodingError")}</p>
+    );
   }
 
   return (
@@ -82,29 +219,46 @@ export function EngineHost({ file }: EngineHostProps) {
         <h2>{file.displayName}</h2>
         {file.format === "markdown" ? (
           <button type="button" onClick={() => void saveMarkdown()}>
-            保存 Markdown
+            {t(locale, "save")}
           </button>
         ) : null}
       </header>
       {file.format === "markdown" ? (
         <MarkdownSpike
+          key={file.fileId}
           file={file}
-          initialMarkdown={markdown}
+          initialBody={markdownBody}
           onChange={(next) => void persistMarkdown(next)}
         />
       ) : null}
       {file.format === "docx" ? (
-        <DocxSpike file={file} bytes={bytes} readOnly />
+        <Suspense fallback={<p>{t(locale, "loading")}</p>}>
+          <DocxSpike
+            file={file}
+            bytes={bytes}
+            locale={locale}
+            readOnly
+            findQuery={findQuery}
+            onOutlineChange={onOutlineChange}
+            onRegisterOutlineNavigator={onRegisterOutlineNavigator}
+          />
+        </Suspense>
       ) : null}
       {file.format === "pdf" ? (
-        <PdfSpike
-          file={file}
-          bytes={bytes}
-          onSaveIncremental={(pdf) => void savePdfBytes(pdf)}
-        />
+        <Suspense fallback={<p>{t(locale, "loading")}</p>}>
+          <PdfSpike
+            file={file}
+            bytes={bytes}
+            locale={locale}
+            findQuery={findQuery}
+            onOutlineChange={onOutlineChange}
+            onRegisterOutlineNavigator={onRegisterOutlineNavigator}
+            onSaveIncremental={(pdf) => void savePdfBytes(pdf)}
+          />
+        </Suspense>
       ) : null}
       {file.format === "unknown" ? (
-        <p>不支持的格式（M0 仅 md / docx / pdf）</p>
+        <p>不支持的格式（仅 md / docx / pdf）</p>
       ) : null}
     </div>
   );

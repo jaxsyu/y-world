@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@codemirror/lang-markdown": "^6.3.2",
+    "@codemirror/language": "^6.11.0",
     "@codemirror/state": "^6.5.2",
     "@codemirror/view": "^6.36.4",
     "@embedpdf/engine": "3.6.0",

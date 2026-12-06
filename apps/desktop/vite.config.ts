@@ -6,6 +6,20 @@ const host = process.env.TAURI_DEV_HOST;
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("node_modules/superdoc")) {
+            return "vendor-superdoc";
+          }
+          if (id.includes("node_modules/@embedpdf")) {
+            return "vendor-embedpdf";
+          }
+        },
+      },
+    },
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

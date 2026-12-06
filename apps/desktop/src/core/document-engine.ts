@@ -23,6 +23,8 @@ export interface DocumentCapabilities {
 export interface OutlineItem {
   title: string;
   level: number;
+  /** Engine-specific navigation key (docx nodeId, pdf outline index, …). */
+  target?: string;
 }
 
 export interface SelectionInfo {

@@ -1,28 +1,39 @@
+import { useDocuments } from "@embedpdf/react/runtime";
 import { useActiveDocumentId } from "@embedpdf/react/runtime";
+import { useState } from "react";
 
 interface PdfExportButtonProps {
   onBytes?: (bytes: Uint8Array) => void;
+  label: string;
 }
 
-/**
- * M0: EmbedPDF v3 document export API is wired in a follow-up once the
- * document-manager command surface is confirmed. The button marks the UX hook.
- */
-export function PdfExportButton({ onBytes }: PdfExportButtonProps) {
+export function PdfExportButton({ onBytes, label }: PdfExportButtonProps) {
+  const documents = useDocuments();
   const activeId = useActiveDocumentId();
+  const [busy, setBusy] = useState(false);
+
+  const handleSave = async () => {
+    if (!activeId || !onBytes) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const bytes = await documents.download(activeId, { mode: "incremental" });
+      onBytes(bytes);
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <button
       type="button"
-      disabled={!activeId || !onBytes}
-      title="见 docs/M0_SIGNOFF.md — 批注后用 EmbedPDF 导出增量 PDF 再经 Rust 保存"
-      onClick={() => {
-        window.alert(
-          "M0：请按 M0_SIGNOFF 手册完成 EmbedPDF 增量导出与外部阅读器批注验证；UI 写盘命令将在确认 export API 后接通。",
-        );
-      }}
+      disabled={!activeId || !onBytes || busy}
+      onClick={() => void handleSave()}
     >
-      增量保存到磁盘（经 Rust）
+      {busy ? "保存中…" : label}
     </button>
   );
 }

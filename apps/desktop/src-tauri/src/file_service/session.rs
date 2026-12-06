@@ -92,7 +92,30 @@ impl FileSessionStore {
         }
     }
 
+    fn canonical_key(path: &std::path::Path) -> String {
+        path.canonicalize()
+            .unwrap_or_else(|_| path.to_path_buf())
+            .to_string_lossy()
+            .into_owned()
+    }
+
     pub fn open_path(&self, path: PathBuf) -> Result<OpenedFileDto, SessionError> {
+        let key = Self::canonical_key(&path);
+        {
+            let sessions = self.sessions.lock().unwrap();
+            for (file_id, session) in sessions.iter() {
+                if Self::canonical_key(&session.path) == key {
+                    return Ok(OpenedFileDto {
+                        file_id: file_id.clone(),
+                        display_name: session.display_name.clone(),
+                        format: session.format,
+                        size_bytes: session.last_known_fingerprint.size_bytes,
+                        fingerprint: session.last_known_fingerprint.clone(),
+                    });
+                }
+            }
+        }
+
         let fingerprint = fingerprint_file(&path)?;
         let display_name = path
             .file_name()
@@ -212,6 +235,15 @@ impl FileSessionStore {
         let sessions = self.sessions.lock().unwrap();
         let session = sessions.get(file_id).ok_or(SessionError::NotFound)?;
         Ok(session.path.clone())
+    }
+
+    pub fn close_session(&self, file_id: &str) -> Result<(), SessionError> {
+        let mut sessions = self.sessions.lock().unwrap();
+        if sessions.remove(file_id).is_some() {
+            Ok(())
+        } else {
+            Err(SessionError::NotFound)
+        }
     }
 }
 

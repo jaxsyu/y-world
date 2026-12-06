@@ -1,63 +1,62 @@
 import { Crepe } from "@milkdown/crepe";
 import "@milkdown/crepe/theme/common/style.css";
 import "@milkdown/crepe/theme/frame.css";
+import { markdown as markdownLang } from "@codemirror/lang-markdown";
+import { syntaxHighlighting, defaultHighlightStyle } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { markdown as markdownLang } from "@codemirror/lang-markdown";
 import { useEffect, useRef, useState } from "react";
 import type { OpenedFile } from "@/core/document-engine";
 
 interface MarkdownSpikeProps {
   file: OpenedFile;
-  initialMarkdown: string;
+  initialBody: string;
   onChange: (markdown: string) => void;
 }
 
 type EditorMode = "wysiwyg" | "source";
 
-const FIDELITY_SAMPLE = `---
-title: M0 fidelity
----
-
-# 标题 / Heading
-
-中文 **粗体** 与 unknown-directive: keep-me
-
-\`\`\`html
-<div onclick="alert(1)">raw html block</div>
-\`\`\`
-`;
-
 export function MarkdownSpike({
   file,
-  initialMarkdown,
+  initialBody,
   onChange,
 }: MarkdownSpikeProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const crepeRef = useRef<Crepe | null>(null);
   const sourceViewRef = useRef<EditorView | null>(null);
   const sourceHostRef = useRef<HTMLDivElement>(null);
+  const fileIdRef = useRef(file.fileId);
+  const onChangeRef = useRef(onChange);
   const [mode, setMode] = useState<EditorMode>("wysiwyg");
-  const [markdown, setMarkdown] = useState(initialMarkdown);
 
-  useEffect(() => {
-    setMarkdown(initialMarkdown);
-  }, [initialMarkdown, file.fileId]);
+  fileIdRef.current = file.fileId;
+  onChangeRef.current = onChange;
 
   useEffect(() => {
     if (mode !== "wysiwyg" || !hostRef.current) {
       return;
     }
+    const host = hostRef.current;
+    const openFileId = file.fileId;
+    // Seed once per file/mode — must NOT depend on live initialBody or every keystroke remounts Crepe.
+    const bodyForCrepe = initialBody;
+    host.replaceChildren();
+
     const crepe = new Crepe({
-      root: hostRef.current,
-      defaultValue: markdown,
+      root: host,
+      defaultValue: bodyForCrepe,
     });
     crepeRef.current = crepe;
     void crepe.create().then(() => {
+      if (fileIdRef.current !== openFileId) {
+        return;
+      }
       crepe.on((listener) => {
         listener.markdownUpdated((_ctx, next) => {
-          setMarkdown(next);
-          onChange(next);
+          if (fileIdRef.current !== openFileId) {
+            return;
+          }
+          onChangeRef.current(next);
         });
       });
     });
@@ -65,27 +64,32 @@ export function MarkdownSpike({
     return () => {
       crepe.destroy();
       crepeRef.current = null;
+      host.replaceChildren();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- remount when switching to wysiwyg or file changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- initialBody only when file or mode changes
   }, [mode, file.fileId]);
 
   useEffect(() => {
     if (mode !== "source" || !sourceHostRef.current) {
       return;
     }
+    const openFileId = file.fileId;
     const state = EditorState.create({
-      doc: markdown,
-      extensions: [markdownLang(), EditorView.lineWrapping],
+      doc: initialBody,
+      extensions: [
+        markdownLang(),
+        syntaxHighlighting(defaultHighlightStyle),
+        EditorView.lineWrapping,
+      ],
     });
     const view = new EditorView({
       state,
       parent: sourceHostRef.current,
       dispatch(tr) {
         view.update([tr]);
-        if (tr.docChanged) {
+        if (tr.docChanged && fileIdRef.current === openFileId) {
           const next = view.state.doc.toString();
-          setMarkdown(next);
-          onChange(next);
+          onChangeRef.current(next);
         }
       },
     });
@@ -94,7 +98,7 @@ export function MarkdownSpike({
       view.destroy();
       sourceViewRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- remount source editor per file/mode
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- remount source editor only on file/mode change
   }, [mode, file.fileId]);
 
   const switchMode = async (next: EditorMode) => {
@@ -102,31 +106,16 @@ export function MarkdownSpike({
       return;
     }
     if (mode === "wysiwyg" && crepeRef.current) {
-      setMarkdown(crepeRef.current.getMarkdown());
+      onChangeRef.current(crepeRef.current.getMarkdown());
     }
     if (mode === "source" && sourceViewRef.current) {
-      setMarkdown(sourceViewRef.current.state.doc.toString());
+      onChangeRef.current(sourceViewRef.current.state.doc.toString());
     }
     setMode(next);
   };
 
-  const loadFidelityFixture = () => {
-    setMarkdown(FIDELITY_SAMPLE);
-    onChange(FIDELITY_SAMPLE);
-    if (mode === "source" && sourceViewRef.current) {
-      sourceViewRef.current.dispatch({
-        changes: {
-          from: 0,
-          to: sourceViewRef.current.state.doc.length,
-          insert: FIDELITY_SAMPLE,
-        },
-      });
-    }
-    void switchMode("wysiwyg");
-  };
-
   return (
-    <div className="markdown-spike">
+    <div className="markdown-spike" data-file-id={file.fileId}>
       <div className="toolbar">
         <button type="button" onClick={() => void switchMode("wysiwyg")}>
           所见即所得
@@ -134,10 +123,7 @@ export function MarkdownSpike({
         <button type="button" onClick={() => void switchMode("source")}>
           源码（CM6）
         </button>
-        <button type="button" onClick={loadFidelityFixture}>
-          加载保真样本
-        </button>
-        <span className="muted">在此测试中文输入法</span>
+        <span className="muted">表格 / 任务 / 公式 / 图片（Crepe 默认）</span>
       </div>
       {mode === "wysiwyg" ? (
         <div ref={hostRef} className="crepe-host" />

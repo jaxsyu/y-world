@@ -1,15 +1,19 @@
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::Mutex;
 
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::file_service::{FileSessionStore, OpenedFileDto, SaveResultDto};
+use crate::recents::{RecentEntryDto, RecentsStore};
 use crate::recovery::{RecoveryListing, RecoveryStore};
 
 pub struct AppState {
     pub sessions: Arc<FileSessionStore>,
     pub recovery: Arc<RecoveryStore>,
+    pub recents: Arc<RecentsStore>,
+    pub pending_open_paths: Mutex<Vec<String>>,
 }
 
 fn data_dir(app: &AppHandle) -> PathBuf {
@@ -18,8 +22,19 @@ fn data_dir(app: &AppHandle) -> PathBuf {
         .expect("app data dir")
 }
 
+pub fn collect_launch_file_paths() -> Vec<String> {
+    std::env::args()
+        .skip(1)
+        .filter(|arg| {
+            let lower = arg.to_ascii_lowercase();
+            !lower.starts_with('-') && PathBuf::from(arg).is_file()
+        })
+        .collect()
+}
+
 fn register_paths_impl(
     sessions: &FileSessionStore,
+    recents: &RecentsStore,
     paths: Vec<String>,
 ) -> Result<Vec<OpenedFileDto>, String> {
     let mut opened = Vec::new();
@@ -29,8 +44,11 @@ fn register_paths_impl(
             continue;
         }
         sessions
-            .open_path(path)
-            .map(|dto| opened.push(dto))
+            .open_path(path.clone())
+            .map(|dto| {
+                let _ = recents.add(&path);
+                opened.push(dto);
+            })
             .map_err(|e| e.to_string())?;
     }
     Ok(opened)
@@ -41,7 +59,7 @@ pub fn register_paths(
     state: State<'_, AppState>,
     paths: Vec<String>,
 ) -> Result<Vec<OpenedFileDto>, String> {
-    register_paths_impl(&state.sessions, paths)
+    register_paths_impl(&state.sessions, &state.recents, paths)
 }
 
 #[tauri::command]
@@ -65,7 +83,7 @@ pub async fn pick_open_files(
         .map(|p| p.to_string_lossy().into_owned())
         .collect();
 
-    register_paths_impl(&state.sessions, path_strings)
+    register_paths_impl(&state.sessions, &state.recents, path_strings)
 }
 
 #[tauri::command]
@@ -91,10 +109,16 @@ pub fn save_file_bytes(
     bytes: Vec<u8>,
     edit_generation: u64,
 ) -> Result<SaveResultDto, String> {
-    state
+    let result = state
         .sessions
         .save(&file_id, bytes, edit_generation)
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    if result.ok {
+        if let Ok(path) = state.sessions.path_for_session(&file_id) {
+            let _ = state.recents.add(&path);
+        }
+    }
+    Ok(result)
 }
 
 #[tauri::command]
@@ -107,18 +131,20 @@ pub fn notify_edit(state: State<'_, AppState>, file_id: String) -> Result<u64, S
 
 #[tauri::command]
 pub fn write_recovery_snapshot(
-    app: AppHandle,
+    _app: AppHandle,
     state: State<'_, AppState>,
     file_id: String,
     bytes: Vec<u8>,
     edit_generation: u64,
 ) -> Result<(), String> {
-    let path = state.sessions.path_for_session(&file_id).map_err(|e| e.to_string())?;
+    let path = state
+        .sessions
+        .path_for_session(&file_id)
+        .map_err(|e| e.to_string())?;
     state
         .recovery
         .write_snapshot(&file_id, &path, &bytes, edit_generation)
         .map_err(|e| e.to_string())?;
-    let _ = app;
     Ok(())
 }
 
@@ -149,6 +175,51 @@ pub fn dismiss_recovery_snapshot(
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+pub fn list_recents(state: State<'_, AppState>) -> Result<Vec<RecentEntryDto>, String> {
+    state.recents.list().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn take_pending_open_paths(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let mut guard = state.pending_open_paths.lock().unwrap();
+    Ok(std::mem::take(&mut *guard))
+}
+
+#[tauri::command]
+pub fn close_file_session(state: State<'_, AppState>, file_id: String) -> Result<(), String> {
+    state
+        .sessions
+        .close_session(&file_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn write_asset_relative(
+    state: State<'_, AppState>,
+    file_id: String,
+    relative_path: String,
+    bytes: Vec<u8>,
+) -> Result<(), String> {
+    if relative_path.contains("..") || relative_path.starts_with('/') {
+        return Err("invalid relative path".into());
+    }
+    let base = state
+        .sessions
+        .path_for_session(&file_id)
+        .map_err(|e| e.to_string())?;
+    let parent = base
+        .parent()
+        .ok_or_else(|| "document has no parent directory".to_string())?;
+    let dest = parent.join(&relative_path);
+    if let Some(dir) = dest.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    crate::file_service::atomic_write(&dest, &bytes)
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 pub fn init_state(app: &AppHandle) -> AppState {
     let base = data_dir(app);
     let backups = base.join("backups");
@@ -156,5 +227,7 @@ pub fn init_state(app: &AppHandle) -> AppState {
     AppState {
         sessions: Arc::new(FileSessionStore::new(backups)),
         recovery: Arc::new(RecoveryStore::new(recovery_root)),
+        recents: Arc::new(RecentsStore::new(base)),
+        pending_open_paths: Mutex::new(vec![]),
     }
 }

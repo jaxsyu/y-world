@@ -1,5 +1,6 @@
 mod commands;
 mod file_service;
+mod recents;
 mod recovery;
 
 use tauri::Manager;
@@ -10,7 +11,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            let pending = commands::collect_launch_file_paths();
             let state = commands::init_state(app.handle());
+            *state.pending_open_paths.lock().unwrap() = pending;
             app.manage(state);
             Ok(())
         })
@@ -25,6 +28,10 @@ pub fn run() {
             commands::list_recovery_snapshots,
             commands::read_recovery_snapshot,
             commands::dismiss_recovery_snapshot,
+            commands::list_recents,
+            commands::take_pending_open_paths,
+            commands::close_file_session,
+            commands::write_asset_relative,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
