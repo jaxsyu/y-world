@@ -117,6 +117,7 @@ pub fn save_file_bytes(
         if let Ok(path) = state.sessions.path_for_session(&file_id) {
             let _ = state.recents.add(&path);
         }
+        let _ = state.recovery.remove_snapshots_for_file(&file_id);
     }
     Ok(result)
 }

@@ -114,6 +114,31 @@ impl RecoveryStore {
     pub fn remove_snapshot(&self, snapshot_id: &str) -> std::io::Result<()> {
         fs::remove_dir_all(self.snapshot_dir(snapshot_id))
     }
+
+    /// Drop every recovery snapshot for a session after a successful save to disk.
+    pub fn remove_snapshots_for_file(&self, file_id: &str) -> std::io::Result<u32> {
+        let mut removed = 0u32;
+        if !self.root.exists() {
+            return Ok(removed);
+        }
+        for entry in fs::read_dir(&self.root)? {
+            let entry = entry?;
+            if !entry.file_type()?.is_dir() {
+                continue;
+            }
+            let meta_path = entry.path().join("meta.json");
+            if !meta_path.exists() {
+                continue;
+            }
+            let meta: RecoverySnapshotMeta =
+                serde_json::from_slice(&fs::read(&meta_path)?)?;
+            if meta.file_id == file_id {
+                fs::remove_dir_all(entry.path())?;
+                removed += 1;
+            }
+        }
+        Ok(removed)
+    }
 }
 
 fn resolve_conflict(meta: &RecoverySnapshotMeta) -> Option<RecoveryConflictKind> {
@@ -167,5 +192,26 @@ mod tests {
         assert_eq!(bytes, b"snapshot body");
         store.remove_snapshot(&meta.snapshot_id).unwrap();
         assert!(store.list_snapshots().unwrap().is_empty());
+    }
+
+    #[test]
+    fn remove_snapshots_for_file_clears_all_for_session() {
+        let dir = TempDir::new().unwrap();
+        let source = dir.path().join("doc.md");
+        fs::write(&source, b"v1").unwrap();
+        let store = RecoveryStore::new(dir.path().join("recovery"));
+        store
+            .write_snapshot("fid-a", &source, b"snap-a", 1)
+            .unwrap();
+        store
+            .write_snapshot("fid-a", &source, b"snap-b", 2)
+            .unwrap();
+        store
+            .write_snapshot("fid-b", &source, b"other", 1)
+            .unwrap();
+        assert_eq!(store.remove_snapshots_for_file("fid-a").unwrap(), 2);
+        let listed = store.list_snapshots().unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].file_id, "fid-b");
     }
 }

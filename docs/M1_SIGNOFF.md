@@ -25,7 +25,7 @@
 | 最近文件持久化 | **已验** | `recents.json` |
 | 文件关联配置 | **已验** | `tauri.conf.json` `fileAssociations` + 启动 argv |
 | 启动恢复快照 Modal | **已验** | 先写盘再开标签 + MD cache seed，与磁盘一致 |
-| dirty 防抖快照 | **已验** | `write_recovery_snapshot`（约 2s） |
+| dirty 防抖快照 | **已验** | `write_recovery_snapshot`（约 2s）；**保存成功**后 Rust 清理该文件全部快照，避免误报「外部修改」 |
 | 中/英文切换 | **已验** | `app/i18n.ts`；含文件服务面板等文案 |
 
 ## Rust 文件服务

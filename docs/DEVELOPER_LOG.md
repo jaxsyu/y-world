@@ -26,6 +26,14 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ---
 
+## 2026-12-07 — Recovery snapshots cleared on save
+
+**Fix:** `save_file_bytes` 成功后 `remove_snapshots_for_file`，避免已保存文档在下次启动仍弹出恢复窗并显示「源文件已在外部修改」。
+
+**Tests:** `recovery::remove_snapshots_for_file_clears_all_for_session` + 既有 recovery 单测。
+
+---
+
 ## 2026-12-07 — M1 sign-off (macOS)
 
 **Human sign-off:** [M1_SIGNOFF.md](./M1_SIGNOFF.md) — M1 清单（含 macOS「预览」批注回归）已在 macOS 关闭。
