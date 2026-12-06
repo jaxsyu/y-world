@@ -11,7 +11,7 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 - [x] Code-split DOCX/PDF engines (lazy load on open)
 - [x] App shell: tabs, recents, theme, basic find
 - [x] PDF: highlight tool + EmbedPDF incremental export → Rust save
-- [ ] PDF: external reader annotation check (Preview / Acrobat) — **待人工签核**
+- [x] PDF: macOS Preview annotation check after incremental save
 - [x] Markdown: M1 feature set per product doc (tables, save fidelity, etc.)
 - [x] DOCX: read-only preview only unless Word regression passes
 
@@ -28,7 +28,7 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ## 2026-12-07 — M1 sign-off (macOS)
 
-**Human sign-off:** [M1_SIGNOFF.md](./M1_SIGNOFF.md) — 外壳/文件服务/Markdown/DOCX/PDF/工程体积（§1–6）已验；PDF **macOS 预览批注回归** 仍开放。
+**Human sign-off:** [M1_SIGNOFF.md](./M1_SIGNOFF.md) — M1 清单（含 macOS「预览」批注回归）已在 macOS 关闭。
 
 **Follow-ups in code:** 恢复快照先写盘再开标签；DOCX 标题大纲与侧栏查找；PDF 便签评论卡片与文本框工具；`manualChunks` + lazy。
 
@@ -38,7 +38,7 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 **Delivered:** `AppShell`（多标签、最近、主题、中英文、查找/大纲侧栏）、Rust `recents` / `write_asset_relative`、恢复 Modal、Markdown Front Matter + UTF-8 基线 + dirty 保存、PDF EmbedPDF 搜索/大纲/批注工具/incremental download、DOCX 只读 + 书签大纲、Vite manualChunks + React.lazy。
 
-**Sign-off:** [M1_SIGNOFF.md](./M1_SIGNOFF.md) — 2026-12-07 macOS 签核（§1–5 + 工程体积）；**预览批注回归**仍待人工。
+**Sign-off:** [M1_SIGNOFF.md](./M1_SIGNOFF.md) — 2026-12-07 macOS 全清单签核完成。
 
 **Build note (vite):** 主 `index` chunk ~1.5MB；`vendor-embedpdf` / `vendor-superdoc` 各 ~3.4MB（gzip ~1.2MB）。
 

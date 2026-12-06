@@ -12,7 +12,7 @@
 |------|------|
 | 环境与 monorepo 骨架 | 已完成（macOS 主机） |
 | M0 — 技术验证与工程基础 | **已完成（macOS，[签核记录](./M0_SIGNOFF.md)）** |
-| M1 — 内部 Alpha | **已签核（macOS，2026-12-07）**；预览批注回归仍待人工（[M1_SIGNOFF.md](./M1_SIGNOFF.md)） |
+| M1 — 内部 Alpha | **已完成（macOS，2026-12-07，[签核记录](./M1_SIGNOFF.md)）** |
 
 产品范围、架构与工程约束以 [Yworld_项目开发说明.md](./Yworld_项目开发说明.md) 为准。
 

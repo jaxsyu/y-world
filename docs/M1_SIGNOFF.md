@@ -65,7 +65,7 @@
 | 缩略图 | **未做** | M1 未接 EmbedPDF 缩略图 UI |
 | 高亮/下划线/便签/手写/文本框 | **已验** | 便签需「选择」后卡片写入；文本框双击输入 |
 | `documents.download({ mode: 'incremental' })` → Rust 保存 | **已验** | 增量保存按钮 → `saveFileBytes` |
-| macOS 预览批注回归 | **已验** | 增量保存后由「预览」打开核对批注 |
+| macOS 预览批注回归 | **已验** | 增量保存后「预览」打开，批注显示正常 |
 
 ## 工程
 
@@ -85,6 +85,6 @@
 
 ## 未解风险
 
-1. EmbedPDF 批注与 macOS「预览」互操作性仍待 **§PDF 预览批注回归** 人工确认。  
-2. SuperDoc 大纲以 Word **标题**为主，与「书签」及 Word 导航窗格可能不完全一致。  
-3. 生产资源目录仍大（含 `embedpdf` WASM、`docx-engine.es` 等大 chunk）；懒加载改善首屏执行路径，不改变磁盘总体积。
+1. SuperDoc 大纲以 Word **标题**为主，与「书签」及 Word 导航窗格可能不完全一致。  
+2. 生产资源目录仍大（含 `embedpdf` WASM、`docx-engine.es` 等大 chunk）；懒加载改善首屏执行路径，不改变磁盘总体积。  
+3. 其他 PDF 阅读器（如 Acrobat）与 EmbedPDF 批注互操作性未在本阶段签核。
