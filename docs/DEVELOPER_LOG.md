@@ -57,9 +57,9 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 **Documentation & process**
 
-- Reviewed [docs/Yworld_项目开发说明.md](./docs/Yworld_项目开发说明.md); agreed to enter **M0** with **macOS-only** short term (Windows M0 items deferred).
+- Reviewed [Yworld_项目开发说明.md](./Yworld_项目开发说明.md); agreed to enter **M0** with **macOS-only** short term (Windows M0 items deferred).
 - Branch `cursor/dev-env-foundation`: initial commit with scaffold + product doc.
-- Added `README.md`, `README.zh-CN.md`, and `DEVELOPER_LOG.md` (English; bilingual README with cross-links).
+- Added `README.md` (root), `docs/README.zh-CN.md`, and `docs/DEVELOPER_LOG.md` (English; bilingual README with cross-links).
 
 **Next session**
 

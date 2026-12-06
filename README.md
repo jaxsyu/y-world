@@ -4,7 +4,7 @@ A lightweight, local-first desktop document app for **macOS** and **Windows**. Y
 
 **License:** [AGPL-3.0-or-later](https://www.gnu.org/licenses/agpl-3.0.html)
 
-**中文说明：** [README.zh-CN.md](./README.zh-CN.md)
+**中文说明：** [README.zh-CN.md](./docs/README.zh-CN.md)
 
 ## Status
 
@@ -75,7 +75,7 @@ cargo clippy
 
 ## Contributing & development log
 
-Day-by-day notes and the current task list: [DEVELOPER_LOG.md](./DEVELOPER_LOG.md).
+Day-by-day notes and the current task list: [DEVELOPER_LOG.md](./docs/DEVELOPER_LOG.md).
 
 ## Priority (product)
 

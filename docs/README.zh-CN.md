@@ -4,7 +4,7 @@
 
 **许可证：** [AGPL-3.0-or-later](https://www.gnu.org/licenses/agpl-3.0.html)
 
-**English:** [README.md](./README.md)
+**English:** [README.md](../README.md)
 
 ## 当前状态
 
@@ -13,7 +13,7 @@
 | 环境与 monorepo 骨架 | 已完成（macOS 主机） |
 | M0 — 技术验证与工程基础 | **下一步** |
 
-产品范围、架构与工程约束以 [docs/Yworld_项目开发说明.md](./docs/Yworld_项目开发说明.md) 为准。
+产品范围、架构与工程约束以 [Yworld_项目开发说明.md](./Yworld_项目开发说明.md) 为准。
 
 ## 技术栈（规划）
 
@@ -43,9 +43,9 @@ docs/           # 产品与工程文档
 
 | 工具 | 版本来源 |
 |------|----------|
-| Node.js | [.nvmrc](./.nvmrc)（推荐 fnm） |
-| pnpm | [package.json](./package.json) 的 `packageManager` |
-| Rust | [rust-toolchain.toml](./rust-toolchain.toml) |
+| Node.js | [.nvmrc](../.nvmrc)（推荐 fnm） |
+| pnpm | [package.json](../package.json) 的 `packageManager` |
+| Rust | [rust-toolchain.toml](../rust-toolchain.toml) |
 
 **macOS：** Xcode Command Line Tools，Apple Silicon（`aarch64-apple-darwin`）。
 
