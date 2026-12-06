@@ -5,5 +5,14 @@
   "packageManager": "pnpm@12.26.0",
   "engines": {
     "node": "26.14.0"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @yworld/desktop dev",
+    "lint": "pnpm --filter @yworld/desktop lint",
+    "typecheck": "pnpm --filter @yworld/desktop typecheck",
+    "test": "pnpm --filter @yworld/desktop test",
+    "build": "pnpm --filter @yworld/desktop build",
+    "format": "pnpm --filter @yworld/desktop format",
+    "format:check": "pnpm --filter @yworld/desktop format:check"
   }
 }

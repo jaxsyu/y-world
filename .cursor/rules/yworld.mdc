@@ -1,0 +1,27 @@
+---
+description: Yworld product goals, stack, and safety constraints
+alwaysApply: true
+---
+
+# Yworld
+
+Local-first desktop document app (macOS/Windows). **Priority:** file safety > fidelity > UX > features > AI.
+
+## Stack
+
+- Tauri 2, React + TypeScript (strict), Vite, Zustand
+- Engines: Milkdown Crepe + CodeMirror 6 (Markdown), SuperDoc (DOCX), EmbedPDF (PDF)
+- Rust: file I/O, fingerprints, atomic save, recovery — frontend uses opaque `fileId` only
+
+## Layout
+
+- `apps/desktop/src/app`, `components`, `features/{markdown,docx,pdf}`, `core`, `services`
+- `apps/desktop/src-tauri/src/commands`, `file_service`, `recovery`
+
+## Rules
+
+- Do not swap core stack or add dependencies without documenting purpose, license, and size.
+- Never silently overwrite external file changes; use atomic save (temp file + replace), never delete-then-rename.
+- Do not mark unverified DOCX/PDF edit capabilities as supported.
+- No document bodies, API keys, or full local paths in logs.
+- Tests use `fixtures/` and temp dirs only.

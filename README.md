@@ -11,7 +11,8 @@ A lightweight, local-first desktop document app for **macOS** and **Windows**. Y
 | Phase | State |
 |-------|--------|
 | Environment & monorepo scaffold | Done (macOS host) |
-| M0 — technical validation & engineering base | **Next** |
+| M0 — technical validation & engineering base | **Done** (macOS; [sign-off](./docs/M0_SIGNOFF.md)) |
+| M1 — internal Alpha | **Next** |
 
 Product scope, architecture, and engineering rules are defined in [docs/Yworld_项目开发说明.md](./docs/Yworld_项目开发说明.md) (Chinese; authoritative for now).
 
@@ -30,12 +31,11 @@ Product scope, architecture, and engineering rules are defined in [docs/Yworld_�
 ## Repository layout
 
 ```text
-apps/           # Tauri applications (desktop app will live under apps/*)
+apps/desktop/   # Yworld Tauri app (src/, src-tauri/)
 packages/       # Shared packages (only when reuse is proven)
 docs/           # Product & engineering documentation
+fixtures/       # Small public test documents
 ```
-
-Application source (`src/`, `src-tauri/`) will be added during **M0** under the desktop app path (e.g. `apps/desktop`).
 
 ## Prerequisites
 
@@ -55,20 +55,18 @@ Recommended editor extensions: rust-analyzer, ESLint, Prettier; Tauri extension 
 
 ## Getting started
 
-The desktop app scaffold is not in the repository yet. After M0 lands `apps/desktop`:
+Desktop app lives in `apps/desktop`:
 
 ```bash
 pnpm install
-pnpm dev          # UI + Tauri dev (exact script names TBD in M0)
+pnpm dev
+pnpm lint && pnpm typecheck && pnpm test
+pnpm build
 ```
 
-Project-wide checks (to be wired in M0):
+Rust checks (repository root):
 
 ```bash
-pnpm lint
-pnpm typecheck
-pnpm test
-pnpm build
 cargo test
 cargo clippy
 ```

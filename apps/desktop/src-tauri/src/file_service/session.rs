@@ -1,0 +1,251 @@
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use super::atomic_save::{atomic_write, backup_original, check_conflict};
+use super::fingerprint::{fingerprint_file, FileFingerprint};
+use thiserror::Error;
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum DocumentFormat {
+    Markdown,
+    Docx,
+    Pdf,
+    Unknown,
+}
+
+impl DocumentFormat {
+    pub fn from_path(path: &std::path::Path) -> Self {
+        match path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("md" | "markdown") => Self::Markdown,
+            Some("docx") => Self::Docx,
+            Some("pdf") => Self::Pdf,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenedFileDto {
+    pub file_id: String,
+    pub display_name: String,
+    pub format: DocumentFormat,
+    pub size_bytes: u64,
+    pub fingerprint: FileFingerprint,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveResultDto {
+    pub ok: bool,
+    pub fingerprint: Option<FileFingerprint>,
+    pub error: Option<SaveErrorKind>,
+    pub still_dirty: bool,
+}
+
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum SaveErrorKind {
+    Conflict,
+    Io,
+    EditGenerationMismatch,
+}
+
+#[derive(Error, Debug)]
+pub enum SessionError {
+    #[error("file not found in session")]
+    NotFound,
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+struct FileSession {
+    path: PathBuf,
+    display_name: String,
+    format: DocumentFormat,
+    last_known_fingerprint: FileFingerprint,
+    edit_generation: u64,
+    save_generation: u64,
+    backup_created: bool,
+}
+
+pub struct FileSessionStore {
+    sessions: Mutex<HashMap<String, FileSession>>,
+    backups_dir: PathBuf,
+    save_lock: Mutex<()>,
+}
+
+impl FileSessionStore {
+    pub fn new(backups_dir: PathBuf) -> Self {
+        Self {
+            sessions: Mutex::new(HashMap::new()),
+            backups_dir,
+            save_lock: Mutex::new(()),
+        }
+    }
+
+    pub fn open_path(&self, path: PathBuf) -> Result<OpenedFileDto, SessionError> {
+        let fingerprint = fingerprint_file(&path)?;
+        let display_name = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("document")
+            .to_string();
+        let format = DocumentFormat::from_path(&path);
+        let file_id = Uuid::new_v4().to_string();
+        let dto = OpenedFileDto {
+            file_id: file_id.clone(),
+            display_name: display_name.clone(),
+            format,
+            size_bytes: fingerprint.size_bytes,
+            fingerprint: fingerprint.clone(),
+        };
+        self.sessions.lock().unwrap().insert(
+            file_id,
+            FileSession {
+                path,
+                display_name,
+                format,
+                last_known_fingerprint: fingerprint,
+                edit_generation: 0,
+                save_generation: 0,
+                backup_created: false,
+            },
+        );
+        Ok(dto)
+    }
+
+    pub fn read_bytes(&self, file_id: &str) -> Result<Vec<u8>, SessionError> {
+        let sessions = self.sessions.lock().unwrap();
+        let session = sessions.get(file_id).ok_or(SessionError::NotFound)?;
+        let bytes = std::fs::read(&session.path)?;
+        Ok(bytes)
+    }
+
+    pub fn peek_meta(&self, file_id: &str) -> Result<OpenedFileDto, SessionError> {
+        let sessions = self.sessions.lock().unwrap();
+        let session = sessions.get(file_id).ok_or(SessionError::NotFound)?;
+        Ok(OpenedFileDto {
+            file_id: file_id.to_string(),
+            display_name: session.display_name.clone(),
+            format: session.format,
+            size_bytes: session.last_known_fingerprint.size_bytes,
+            fingerprint: session.last_known_fingerprint.clone(),
+        })
+    }
+
+    pub fn save(
+        &self,
+        file_id: &str,
+        bytes: Vec<u8>,
+        client_edit_generation: u64,
+    ) -> Result<SaveResultDto, SessionError> {
+        let _guard = self.save_lock.lock().unwrap();
+        let mut sessions = self.sessions.lock().unwrap();
+        let session = sessions.get_mut(file_id).ok_or(SessionError::NotFound)?;
+
+        if client_edit_generation != session.edit_generation {
+            return Ok(SaveResultDto {
+                ok: false,
+                fingerprint: None,
+                error: Some(SaveErrorKind::EditGenerationMismatch),
+                still_dirty: true,
+            });
+        }
+
+        if let Err(e) = check_conflict(&session.path, &session.last_known_fingerprint) {
+            return Ok(SaveResultDto {
+                ok: false,
+                fingerprint: Some(session.last_known_fingerprint.clone()),
+                error: Some(e),
+                still_dirty: true,
+            });
+        }
+
+        let needs_backup = matches!(session.format, DocumentFormat::Docx | DocumentFormat::Pdf)
+            && !session.backup_created
+            && session.path.exists();
+
+        if needs_backup {
+            let _ = backup_original(&session.path, &self.backups_dir);
+            session.backup_created = true;
+        }
+
+        let save_generation = session.save_generation;
+        match atomic_write(&session.path, &bytes) {
+            Ok(result) => {
+                session.last_known_fingerprint = result.fingerprint.clone();
+                session.save_generation = save_generation + 1;
+                let still_dirty = client_edit_generation != session.edit_generation;
+                Ok(SaveResultDto {
+                    ok: true,
+                    fingerprint: Some(result.fingerprint),
+                    error: None,
+                    still_dirty,
+                })
+            }
+            Err(_) => Ok(SaveResultDto {
+                ok: false,
+                fingerprint: None,
+                error: Some(SaveErrorKind::Io),
+                still_dirty: true,
+            }),
+        }
+    }
+
+    pub fn bump_edit_generation(&self, file_id: &str) -> Result<u64, SessionError> {
+        let mut sessions = self.sessions.lock().unwrap();
+        let session = sessions.get_mut(file_id).ok_or(SessionError::NotFound)?;
+        session.edit_generation += 1;
+        Ok(session.edit_generation)
+    }
+
+    pub fn path_for_session(&self, file_id: &str) -> Result<PathBuf, SessionError> {
+        let sessions = self.sessions.lock().unwrap();
+        let session = sessions.get(file_id).ok_or(SessionError::NotFound)?;
+        Ok(session.path.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[test]
+    fn save_updates_fingerprint() {
+        let dir = TempDir::new().unwrap();
+        let file_path = dir.path().join("test.md");
+        std::fs::write(&file_path, b"original").unwrap();
+        let store = FileSessionStore::new(dir.path().join("backups"));
+        let opened = store.open_path(file_path.clone()).unwrap();
+        let result = store
+            .save(&opened.file_id, b"updated".to_vec(), 0)
+            .unwrap();
+        assert!(result.ok);
+        assert_eq!(std::fs::read(&file_path).unwrap(), b"updated");
+    }
+
+    #[test]
+    fn conflict_when_external_change() {
+        let dir = TempDir::new().unwrap();
+        let file_path = dir.path().join("test.md");
+        std::fs::write(&file_path, b"original").unwrap();
+        let store = FileSessionStore::new(dir.path().join("backups"));
+        let opened = store.open_path(file_path.clone()).unwrap();
+        std::fs::write(&file_path, b"tampered").unwrap();
+        let result = store
+            .save(&opened.file_id, b"our edit".to_vec(), 0)
+            .unwrap();
+        assert!(!result.ok);
+        assert_eq!(result.error, Some(SaveErrorKind::Conflict));
+    }
+}

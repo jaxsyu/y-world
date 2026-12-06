@@ -11,7 +11,8 @@
 | 阶段 | 状态 |
 |------|------|
 | 环境与 monorepo 骨架 | 已完成（macOS 主机） |
-| M0 — 技术验证与工程基础 | **下一步** |
+| M0 — 技术验证与工程基础 | **已完成（macOS，[签核记录](./M0_SIGNOFF.md)）** |
+| M1 — 内部 Alpha | **下一步** |
 
 产品范围、架构与工程约束以 [Yworld_项目开发说明.md](./Yworld_项目开发说明.md) 为准。
 
@@ -30,12 +31,13 @@
 ## 仓库结构
 
 ```text
-apps/           # Tauri 应用（桌面端将位于 apps/*）
+apps/desktop/   # Yworld 桌面应用
 packages/       # 共享包（确需复用时再拆）
 docs/           # 产品与工程文档
+fixtures/       # 可分发测试样本
 ```
 
-应用源码（`src/`、`src-tauri/`）将在 **M0** 中落到桌面应用目录（例如 `apps/desktop`）。
+桌面应用源码位于 **`apps/desktop/`**（`src/`、`src-tauri/`）。
 
 ## 环境要求
 
@@ -55,20 +57,20 @@ docs/           # 产品与工程文档
 
 ## 快速开始
 
-桌面应用脚手架尚未入库。M0 完成后在 `apps/desktop`：
+桌面应用在 `apps/desktop`：
 
 ```bash
 pnpm install
-pnpm dev          # 具体脚本名在 M0 中定义
-```
-
-全项目检查（M0 接入）：
-
-```bash
+pnpm dev              # Tauri + Vite
 pnpm lint
 pnpm typecheck
 pnpm test
-pnpm build
+pnpm build            # 完整 Tauri 构建（需 Rust + 平台依赖）
+```
+
+Rust 检查（仓库根目录）：
+
+```bash
 cargo test
 cargo clippy
 ```

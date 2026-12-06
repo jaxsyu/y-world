@@ -1,0 +1,106 @@
+:root {
+  font-family:
+    system-ui,
+  -apple-system,
+    "Segoe UI",
+    sans-serif;
+  line-height: 1.5;
+  color: #e8e8e8;
+  background: #1a1a1a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+button {
+  cursor: pointer;
+  margin-right: 0.5rem;
+  margin-bottom: 0.25rem;
+}
+
+.muted {
+  opacity: 0.7;
+  font-size: 0.9rem;
+}
+
+.error {
+  color: #f88;
+}
+
+.dev-shell {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  min-height: 100vh;
+}
+
+.sidebar {
+  padding: 1rem;
+  border-right: 1px solid #333;
+  background: #121212;
+}
+
+.main {
+  padding: 1rem;
+  overflow: auto;
+}
+
+.file-list {
+  list-style: none;
+  padding: 0;
+}
+
+.file-list button {
+  width: 100%;
+  text-align: left;
+  background: #222;
+  border: 1px solid #333;
+  color: inherit;
+  padding: 0.4rem 0.6rem;
+}
+
+.file-list button.active {
+  border-color: #6af;
+}
+
+.toolbar,
+.pdf-toolbar {
+  margin-bottom: 0.75rem;
+}
+
+.crepe-host,
+.source-host {
+  min-height: 50vh;
+  border: 1px solid #444;
+  background: #fff;
+  color: #111;
+}
+
+.source-host .cm-editor {
+  min-height: 50vh;
+}
+
+.file-service-panel {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid #333;
+}
+
+.pdf-spike {
+  --epdf-text-selection: rgb(80 140 255 / 0.45);
+}
+
+.pdf-stage-wrap {
+  height: 70vh;
+  border: 1px solid #444;
+}
+
+.file-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}

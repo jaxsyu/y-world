@@ -1,5 +1,20 @@
 node_modules/
 dist/
+*.tsbuildinfo
 target/
 .DS_Store
 .env*
+
+# Tauri
+apps/desktop/src-tauri/gen/
+apps/desktop/src-tauri/target/
+
+# Test / tooling
+coverage/
+playwright-report/
+test-results/
+.blob/
+*.log
+
+# Recovery data (local dev)
+.yworld/

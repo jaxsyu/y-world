@@ -6,61 +6,72 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ## Todo
 
-### M0 — engineering base (macOS-first)
+### M1 — internal Alpha (macOS-first)
 
-- [ ] Scaffold `apps/desktop` with Tauri 2, React, TypeScript, Vite
-- [ ] Add `@tauri-apps/cli` and frontend tooling as **project** devDependencies (no global CLI)
-- [ ] Commit `pnpm-lock.yaml`; wire `pnpm lint`, `typecheck`, `test`, `build`
-- [ ] Wire `cargo test`, `cargo clippy` (and document in README when stable)
-- [ ] Add minimal `.cursor/rules/` per project spec
-- [ ] Add root `LICENSE` file (AGPL-3.0-or-later full text)
-- [ ] Validate on macOS: window, file picker, drag-and-drop, Chinese IME
-- [ ] Spike: Milkdown + CodeMirror (edit, mode switch, markdown fidelity)
-- [ ] Spike: SuperDoc with real DOCX fixtures (render / preserve / edit bounds)
-- [ ] Spike: EmbedPDF (read, search, annotations, incremental save)
-- [ ] Prototype Rust file service: fingerprint, atomic save, conflict detection, recovery snapshot
-- [ ] Record locked dependency versions and any downgrade decisions
+- [ ] Code-split DOCX/PDF engines (lazy load on open)
+- [ ] App shell: tabs, recents, theme, basic find
+- [ ] PDF: highlight tool + EmbedPDF incremental export → Rust save
+- [ ] PDF: external reader annotation check (Preview / Acrobat)
+- [ ] Markdown: M1 feature set per product doc (tables, save fidelity, etc.)
+- [ ] DOCX: read-only preview only unless Word regression passes
 
-### M0 — deferred (no Windows host yet)
+### Deferred from M0
 
-- [ ] Windows build, installer smoke, drag-and-drop, file association, Chinese input
-- [ ] Document Windows gaps in M0 sign-off checklist
+- [ ] Windows: build, DnD, IME, file association — M0-equivalent sign-off
+- [ ] Bundle ID / signing strategy before public release (product doc §11)
 
 ### Environment / hygiene
 
-- [ ] Install recommended Cursor extensions (rust-analyzer, ESLint, Prettier; Tauri optional)
-- [ ] Confirm Bundle Identifier / signing approach before first release (see product doc §11)
+- [ ] Recommended Cursor extensions (rust-analyzer, ESLint, Prettier; Tauri optional)
 
 ---
 
-## 2026-12-06
+## 2026-12-06 — M0 signed off (macOS)
+
+**Human sign-off:** [M0_SIGNOFF.md](./M0_SIGNOFF.md)
+
+- Markdown: Chinese IME OK; WYSIWYG / source toggle OK.
+- File service: external edit on `fixtures/sample.md` → save shows conflict (no silent overwrite).
+- PDF: render, scroll, text selection OK on updated `sample.pdf`.
+- PDF annotation UI + incremental save to disk: **deferred to M1** (documented as 受限).
+
+**Delivered in repo:** `apps/desktop`, Rust file service, engine spikes, fixtures, tooling, `LICENSE`, `.cursor/rules/`.
+
+---
+
+## 2026-12-06 (M0 implementation)
+
+**Desktop scaffold (`apps/desktop`)**
+
+- Tauri 2 + React 19 + TypeScript strict + Vite 8; identifier `app.yworld.desktop`.
+- Monorepo scripts at root; Cargo workspace; `LICENSE` (AGPL); `.cursor/rules/yworld.mdc`.
+- Dev shell: file picker, drag-drop, engine host for md/docx/pdf spikes.
+
+**Engines (spike UI)**
+
+- Markdown: `@milkdown/crepe` + CodeMirror 6 source toggle + fidelity sample.
+- DOCX: `superdoc` viewing mode + `fixtures/sample.docx`.
+- PDF: `@embedpdf/react` 3.6 + `SelectionLayer` / `SelectionClipboard`.
+
+**Rust**
+
+- `file_service`: fingerprint, conflict check, atomic save, backups.
+- `recovery`: per-session snapshots + listing/conflict metadata.
+- Commands: opaque `fileId`, binary read/write, recovery CRUD.
+
+**Checks run**
+
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` (desktop)
+- `cargo test`, `cargo clippy -D warnings`
+
+---
+
+## 2026-12-06 (environment)
 
 **Environment preparation (macOS, Apple Silicon)**
 
-- Verified Xcode Command Line Tools, Git, and global `git` user identity (report-only).
-- Confirmed Homebrew present; installed **fnm** 1.39.0 (prebuilt binary — Homebrew would source-build on macOS 13).
-- Configured `~/.zshrc`: fnm (`--use-on-cd`), pnpm installer hooks.
-- Installed Node **v26.14.0** (fnm `lts-latest`), pnpm **12.26.0**, Rust **1.100.1** via rustup (`aarch64-apple-darwin`, rustfmt, clippy).
-- Skipped **git-lfs** by choice.
+- Verified Xcode Command Line Tools, Git, fnm, pnpm, Rust 1.100.1.
 
 **Repository**
 
-- Initialized Git; created monorepo skeleton: `package.json`, `pnpm-workspace.yaml`, `apps/`, `packages/`, `.nvmrc`, `rust-toolchain.toml`, `.editorconfig`, `.gitignore`.
-- Set `license` to `AGPL-3.0-or-later` in `package.json`.
-
-**Smoke test (system temp dir, not in repo)**
-
-- `pnpm create tauri-app` → React + TypeScript + pnpm + Tauri 2.
-- `pnpm tauri dev`: window confirmed.
-- `pnpm tauri build`: `.app` and `.dmg` produced (unsigned).
-- Removed temp directory; no artifacts left in the repo.
-
-**Documentation & process**
-
-- Reviewed [Yworld_项目开发说明.md](./Yworld_项目开发说明.md); agreed to enter **M0** with **macOS-only** short term (Windows M0 items deferred).
-- Branch `cursor/dev-env-foundation`: initial commit with scaffold + product doc.
-- Added `README.md` (root), `docs/README.zh-CN.md`, and `docs/DEVELOPER_LOG.md` (English; bilingual README with cross-links).
-
-**Next session**
-
-- Start M0 desktop scaffold under `apps/desktop`.
+- Initial monorepo scaffold and product doc on branch `cursor/dev-env-foundation`.
