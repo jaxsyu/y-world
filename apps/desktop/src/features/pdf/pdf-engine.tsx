@@ -29,6 +29,8 @@ import type { Locale } from "@/app/i18n";
 import { t } from "@/app/i18n";
 import type { OpenedFile, OutlineItem } from "@/core/document-engine";
 import { PdfExportButton } from "./pdf-export-button";
+import { PdfExportCopyButton, PdfPrintButton } from "./pdf-actions";
+import { PdfThumbnails } from "./pdf-thumbnails";
 
 const engine = localEngine();
 const plugins = [
@@ -52,6 +54,8 @@ interface PdfSpikeProps {
     handler: ((item: OutlineItem) => void) | null,
   ) => void;
   onSaveIncremental?: (bytes: Uint8Array) => void;
+  onExportCopy?: (bytes: Uint8Array) => void | Promise<void>;
+  showThumbnails?: boolean;
 }
 
 export function PdfSpike({
@@ -62,6 +66,8 @@ export function PdfSpike({
   onOutlineChange,
   onRegisterOutlineNavigator,
   onSaveIncremental,
+  onExportCopy,
+  showThumbnails = false,
 }: PdfSpikeProps) {
   const initialDocuments = useMemo(
     () => [
@@ -93,6 +99,8 @@ export function PdfSpike({
               onOutlineChange={onOutlineChange}
               onRegisterOutlineNavigator={onRegisterOutlineNavigator}
               onSaveIncremental={onSaveIncremental}
+              onExportCopy={onExportCopy}
+              showThumbnails={showThumbnails}
             />
           </DocumentGate>
         </div>
@@ -159,6 +167,8 @@ function PdfDocumentUi({
   onOutlineChange,
   onRegisterOutlineNavigator,
   onSaveIncremental,
+  onExportCopy,
+  showThumbnails = false,
 }: {
   locale: Locale;
   findQuery: string;
@@ -167,6 +177,8 @@ function PdfDocumentUi({
     handler: ((item: OutlineItem) => void) | null,
   ) => void;
   onSaveIncremental?: (bytes: Uint8Array) => void;
+  onExportCopy?: (bytes: Uint8Array) => void | Promise<void>;
+  showThumbnails?: boolean;
 }) {
   const search = useSearch();
   const interaction = useInteraction();
@@ -174,6 +186,7 @@ function PdfDocumentUi({
   const outline = useOutline();
   const zoomIn = useCommand("zoom:in");
   const zoomOut = useCommand("zoom:out");
+  const printDocument = useCommand("document:print");
   const outlineRows = useOutlineState((s) => s.rows);
   const outlineRowsRef = useRef(outlineRows);
   outlineRowsRef.current = outlineRows;
@@ -214,6 +227,17 @@ function PdfDocumentUi({
         <PdfExportButton
           onBytes={onSaveIncremental}
           label={t(locale, "pdfSaveIncremental")}
+        />
+        {onExportCopy ? (
+          <PdfExportCopyButton
+            label={t(locale, "exportPdfCopy")}
+            onBytes={onExportCopy}
+          />
+        ) : null}
+        <PdfPrintButton
+          label={t(locale, "printPdf")}
+          disabled={!printDocument.enabled}
+          onPrint={() => void printDocument.run()}
         />
         <button
           type="button"
@@ -273,6 +297,9 @@ function PdfDocumentUi({
         </button>
       </div>
       <SelectionClipboard />
+      {showThumbnails ? (
+        <PdfThumbnails locale={locale} />
+      ) : null}
       <Stage
         style={{ height: "calc(70vh - 5rem)" }}
         overlay={<PdfNoteCommentCard locale={locale} />}

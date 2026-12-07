@@ -18,3 +18,7 @@ test-results/
 
 # Recovery data (local dev)
 .yworld/
+
+# Local-only DOCX acceptance samples (real forms; not for repo)
+fixtures/暑期实习学生安全责任承诺书(外出实习）.docx
+fixtures/自选项目模板-240603.docx

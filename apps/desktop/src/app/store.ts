@@ -17,7 +17,8 @@ interface AppState {
   tabs: TabState[];
   activeFileId: string | null;
   editGenerations: Record<string, number>;
-  sidebarPanel: "recents" | "outline" | "find";
+  sidebarPanel: "recents" | "outline" | "find" | "thumbnails";
+  focusMode: boolean;
   findQuery: string;
   outlineNavigate: ((item: OutlineItem) => void) | null;
   addOpened: (dtos: OpenedFileDto[]) => void;
@@ -29,6 +30,7 @@ interface AppState {
   setSidebarPanel: (panel: AppState["sidebarPanel"]) => void;
   setFindQuery: (query: string) => void;
   setOutlineNavigate: (handler: ((item: OutlineItem) => void) | null) => void;
+  setFocusMode: (on: boolean) => void;
 }
 
 function ensureTab(tabs: TabState[], fileId: string): TabState[] {
@@ -46,6 +48,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   sidebarPanel: "recents",
   findQuery: "",
   outlineNavigate: null,
+  focusMode: false,
 
   addOpened: (dtos) =>
     set((s) => {
@@ -120,4 +123,5 @@ export const useAppStore = create<AppState>((set, get) => ({
   setSidebarPanel: (panel) => set({ sidebarPanel: panel }),
   setFindQuery: (query) => set({ findQuery: query }),
   setOutlineNavigate: (handler) => set({ outlineNavigate: handler }),
+  setFocusMode: (on) => set({ focusMode: on }),
 }));

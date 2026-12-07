@@ -6,6 +6,16 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ## Todo
 
+### M2 — public Beta (macOS-first)
+
+- [x] DOCX regression doc + fixtures + `edit-policy`
+- [x] DOCX editing save loop (SuperDoc export → Rust)
+- [x] Export / save-as IPC + Settings + command palette + focus mode
+- [x] PDF thumbnails strip, print, export copy
+- [x] `RELEASE_macOS.md`, `M2_SIGNOFF.md`, `PDF_PAGE_OPS.md` scaffold
+- [ ] Word DOCX regression sign-off (DOCX_REGRESSION table；**D2 中文/下划线填空未过**)
+- [ ] Apple signing / notarization + Tauri updater (see RELEASE_macOS.md)
+
 ### M1 — internal Alpha (macOS-first)
 
 - [x] Code-split DOCX/PDF engines (lazy load on open)
@@ -23,6 +33,44 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 ### Environment / hygiene
 
 - [ ] Recommended Cursor extensions (rust-analyzer, ESLint, Prettier; Tauri optional)
+
+---
+
+## 2026-12-07 — DOCX 中文版式（沉淀）
+
+**文档：** [DOCX_CJK_LAYOUT.md](./DOCX_CJK_LAYOUT.md) — 已做 patch、Open 问题（**下划线填空 + `jc=both`**）、本地验收 fixture 不入库。
+
+**已缓解：** `contained` 关闭；Noto + `fonts.map/preload`；`docx-eastasia-theme-patch`（WPS 主题槽位、标题左对齐、章节号 `五.`→`五．`+NBSP）；`docx-superdoc-layout.css`。
+
+**仍 Open（D2）：** 承诺书中「内容为：____」类 **下划线空 run** 在两端对齐下字距仍异常 — SuperDoc justify，待引擎或后续 OOXML 策略；M2 验收未结束。
+
+**本地 fixture：** `暑期实习…docx`、`自选项目模板-240603.docx` 在 `.gitignore`，单测/e2e 缺文件则 skip。
+
+---
+
+## 2026-12-07 — DOCX toolbar search / document mode
+
+**Fix:** 启用 `ui.search`；工具栏 `responsiveTo: 'viewport'` + `overflow: 'visible'`，`.docx-toolbar` 横向滚动；精简右侧不常用项，避免搜索/文档模式被挤进「⋯」菜单。
+
+---
+
+## 2026-12-07 — DOCX comments + context menu layout
+
+**Fix:** SuperDoc `contained: true` + 主栏 flex 高度链（`min-width: 0`）；`docx-superdoc-layout.css` 限制 layers 内右键菜单按钮拉伸导致的巨型 SVG；`modules.surfaces.floating` 收窄评论/浮层默认宽度。
+
+---
+
+## 2026-12-07 — DOCX caret / find alignment
+
+**Fix:** 接入官方 `@superdoc/fonts`（`superdocFonts`），替换仅 `bundled: "baseline"` 且无资产 URL 的配置，使 Calibri/Cambria 等用 Carlito/Caladea 等等宽替代参与测量与绘制；去掉 `.docx-host` 的 `contain`；DOCX 打开时由 `.docx-spike` 占满主栏滚动根，避免 `.main` 外层滚动导致 caret/搜索高亮偏移；可编辑文档直接 `documentMode: "editing"`。
+
+**Dep:** `@superdoc/fonts@0.8.0`（WOFF2 许可证见包内 `assets/LICENSES.md`）。
+
+---
+
+## 2026-12-07 — M2 implementation (macOS-first)
+
+**Delivered:** DOCX edit policy + save/export；`pick_save_path` / `write_bytes_to_path`；Markdown/HTML 导出；PDF 打印/副本/缩略图；设置与命令面板、专注模式；文档 `DOCX_REGRESSION` / `RELEASE_macOS` / `M2_SIGNOFF` / `PDF_PAGE_OPS`；版本 `0.2.0-beta.1`。
 
 ---
 

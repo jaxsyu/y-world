@@ -5,6 +5,7 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
+use crate::file_service::atomic_write;
 use crate::file_service::{FileSessionStore, OpenedFileDto, SaveResultDto};
 use crate::recents::{RecentEntryDto, RecentsStore};
 use crate::recovery::{RecoveryListing, RecoveryStore};
@@ -193,6 +194,32 @@ pub fn close_file_session(state: State<'_, AppState>, file_id: String) -> Result
         .sessions
         .close_session(&file_id)
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn pick_save_path(
+    app: AppHandle,
+    suggested_name: String,
+    extension: String,
+) -> Result<Option<String>, String> {
+    let ext = extension.trim_start_matches('.');
+    let path = app
+        .dialog()
+        .file()
+        .set_file_name(&suggested_name)
+        .add_filter("Document", &[ext])
+        .blocking_save_file();
+    Ok(path.and_then(|f| f.into_path().ok()).map(|p| p.to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
+pub fn write_bytes_to_path(path: String, bytes: Vec<u8>) -> Result<(), String> {
+    let dest = PathBuf::from(&path);
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    atomic_write(&dest, &bytes).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 #[tauri::command]

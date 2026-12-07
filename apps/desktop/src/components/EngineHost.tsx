@@ -17,6 +17,8 @@ import {
   splitFrontMatter,
 } from "@/core/markdown-front-matter";
 import { MarkdownSpike } from "@/features/markdown/markdown-engine";
+import type { DocxEngineHandle } from "@/features/docx/docx-engine";
+import { isDocxEditingAllowed } from "@/features/docx/edit-policy";
 import { useAppStore } from "@/app/store";
 import {
   notifyEdit,
@@ -34,20 +36,34 @@ const PdfSpike = lazy(() =>
 
 interface EngineHostProps {
   file: OpenedFile;
+  isActive?: boolean;
   locale: Locale;
   findQuery: string;
   onOutlineChange: (items: OutlineItem[]) => void;
   onRegisterOutlineNavigator?: (
     handler: ((item: OutlineItem) => void) | null,
   ) => void;
+  onRegisterSaveHandler?: (
+    handler: (() => Promise<boolean>) | null,
+  ) => void;
+  onRegisterMarkdownExport?: (
+    getter: (() => { serialized: string; displayName: string } | null) | null,
+  ) => void;
+  showPdfThumbnails?: boolean;
+  onPdfExportCopy?: (bytes: Uint8Array) => void | Promise<void>;
 }
 
 export function EngineHost({
   file,
+  isActive = true,
   locale,
   findQuery,
   onOutlineChange,
   onRegisterOutlineNavigator,
+  onRegisterSaveHandler,
+  onRegisterMarkdownExport,
+  showPdfThumbnails = false,
+  onPdfExportCopy,
 }: EngineHostProps) {
   const [bytes, setBytes] = useState<Uint8Array | null>(null);
   const [markdownBody, setMarkdownBody] = useState("");
@@ -59,6 +75,14 @@ export function EngineHost({
   const editGenerations = useAppStore((s) => s.editGenerations);
   const setEditGeneration = useAppStore((s) => s.setEditGeneration);
   const setTabDirty = useAppStore((s) => s.setTabDirty);
+  const docxExportRef = useRef<DocxEngineHandle | null>(null);
+  const docxEditNotifiedRef = useRef(false);
+  const registerDocxExport = useCallback((handle: DocxEngineHandle | null) => {
+    docxExportRef.current = handle;
+  }, []);
+  const docxReadOnly = file.format === "docx"
+    ? !isDocxEditingAllowed(file.displayName)
+    : true;
 
   const markDirty = useCallback(
     (dirty: boolean) => {
@@ -80,6 +104,9 @@ export function EngineHost({
           return;
         }
         setBytes(data);
+        if (file.format === "docx") {
+          docxEditNotifiedRef.current = false;
+        }
         if (file.format === "markdown") {
           const cached = getMarkdownTabState(file.fileId);
           if (cached) {
@@ -133,6 +160,10 @@ export function EngineHost({
           const serialized = joinFrontMatter(frontMatter, markdownBody);
           snapshotBytes = encodeMarkdownUtf8(serialized);
         }
+        // DOCX: do not call export() in background — v2 save bridge can dispose the host.
+        if (file.format === "docx") {
+          return;
+        }
         await writeRecoverySnapshot(file.fileId, snapshotBytes, gen);
       })();
     }, 2000);
@@ -163,7 +194,7 @@ export function EngineHost({
     }
   };
 
-  const saveMarkdown = async () => {
+  const saveMarkdown = useCallback(async () => {
     if (!dirtyRef.current) {
       return;
     }
@@ -183,7 +214,95 @@ export function EngineHost({
     });
     markDirty(false);
     setError(null);
-  };
+  }, [
+    editGenerations,
+    file.fileId,
+    frontMatter,
+    markdownBody,
+    markDirty,
+  ]);
+
+  const markDocxDirty = useCallback(() => {
+    if (docxReadOnly) {
+      return;
+    }
+    markDirty(true);
+    if (docxEditNotifiedRef.current) {
+      return;
+    }
+    docxEditNotifiedRef.current = true;
+    void (async () => {
+      const gen = await notifyEdit(file.fileId);
+      setEditGeneration(file.fileId, gen);
+    })();
+  }, [docxReadOnly, file.fileId, markDirty, setEditGeneration]);
+
+  const saveDocx = useCallback(async (): Promise<boolean> => {
+    if (!dirtyRef.current || docxReadOnly || !docxExportRef.current) {
+      return true;
+    }
+    if (!docxExportRef.current.isReady()) {
+      setError("docx_not_ready");
+      return false;
+    }
+    try {
+      const exported = await docxExportRef.current.exportDocx();
+      const gen = editGenerations[file.fileId] ?? 0;
+      const result = await saveFileBytes(file.fileId, exported, gen);
+      if (!result.ok) {
+        setError(result.error ?? "save_failed");
+        return false;
+      }
+      docxEditNotifiedRef.current = false;
+      markDirty(false);
+      setError(null);
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      return false;
+    }
+  }, [
+    docxReadOnly,
+    editGenerations,
+    file.fileId,
+    markDirty,
+  ]);
+
+  useEffect(() => {
+    if (!isActive || (file.format !== "markdown" && file.format !== "docx")) {
+      return;
+    }
+    const handler = async () => {
+      if (file.format === "markdown") {
+        if (!dirtyRef.current) {
+          return true;
+        }
+        await saveMarkdown();
+        return !dirtyRef.current;
+      }
+      return saveDocx();
+    };
+    onRegisterSaveHandler?.(handler);
+    return () => onRegisterSaveHandler?.(null);
+  }, [file.format, isActive, onRegisterSaveHandler, saveDocx, saveMarkdown]);
+
+  useEffect(() => {
+    if (!isActive || file.format !== "markdown") {
+      return;
+    }
+    onRegisterMarkdownExport?.(() => ({
+      serialized: joinFrontMatter(frontMatter, markdownBody),
+      displayName: file.displayName,
+    }));
+    return () => onRegisterMarkdownExport?.(null);
+  }, [
+    file.displayName,
+    file.format,
+    frontMatter,
+    isActive,
+    markdownBody,
+    onRegisterMarkdownExport,
+  ]);
 
   const savePdfBytes = async (pdfBytes: Uint8Array) => {
     const bumped = await notifyEdit(file.fileId);
@@ -217,8 +336,13 @@ export function EngineHost({
     <div className="engine-host">
       <header className="file-header">
         <h2>{file.displayName}</h2>
-        {file.format === "markdown" ? (
-          <button type="button" onClick={() => void saveMarkdown()}>
+        {file.format === "markdown" || (file.format === "docx" && !docxReadOnly) ? (
+          <button
+            type="button"
+            onClick={() =>
+              void (file.format === "markdown" ? saveMarkdown() : saveDocx())
+            }
+          >
             {t(locale, "save")}
           </button>
         ) : null}
@@ -237,10 +361,12 @@ export function EngineHost({
             file={file}
             bytes={bytes}
             locale={locale}
-            readOnly
+            readOnly={docxReadOnly}
             findQuery={findQuery}
             onOutlineChange={onOutlineChange}
             onRegisterOutlineNavigator={onRegisterOutlineNavigator}
+            onRegisterExport={registerDocxExport}
+            onDirty={markDocxDirty}
           />
         </Suspense>
       ) : null}
@@ -254,6 +380,8 @@ export function EngineHost({
             onOutlineChange={onOutlineChange}
             onRegisterOutlineNavigator={onRegisterOutlineNavigator}
             onSaveIncremental={(pdf) => void savePdfBytes(pdf)}
+            onExportCopy={onPdfExportCopy}
+            showThumbnails={showPdfThumbnails}
           />
         </Suspense>
       ) : null}

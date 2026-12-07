@@ -1,0 +1,55 @@
+# DOCX 回归清单（M2 闸门）
+
+依据 [Yworld_项目开发说明.md](./Yworld_项目开发说明.md) §5：每项编辑能力须在 **SuperDoc editing** 下修改 → `export({ triggerDownload: false })` → **Microsoft Word** 重新打开验证。
+
+## 通过标准
+
+- Word 打开时**无**「修复」「转换」类提示。
+- 关键内容（文本、列表层级、表格单元格、图片）肉眼可见且未丢失。
+- 不支持的结构（脚注、文本框、修订等）在 Yworld 中**只读或明确提示**，导出后不静默删除未知 OOXML（允许 Word 仍保留但未在编辑器内改动的部分——以 Word 对比为准）。
+
+## Fixtures
+
+| 文件 | 用途 |
+|------|------|
+| `fixtures/sample.docx` | M0/M1 基线只读样本 |
+| `fixtures/docx-plain.docx` | 普通段落与标题样式 |
+| `fixtures/docx-list.docx` | 有序/无序列表 |
+| `fixtures/docx-table.docx` | 常规表格 |
+| `fixtures/docx-unsupported-hint.docx` | 含脚注（应触发只读或警告，不宣称可编辑脚注） |
+
+**本地中文验收（不入库，见 [DOCX_CJK_LAYOUT.md](./DOCX_CJK_LAYOUT.md)）：** 维护者自备 `暑期实习学生安全责任承诺书(外出实习）.docx`、`自选项目模板-240603.docx` 于 `fixtures/` 做 D2 对比。
+
+## 用例表
+
+| ID | 能力 | 操作 | Word 验收 | 自动化 |
+|----|------|------|-----------|--------|
+| D1 | 保留 | 只读打开 `sample.docx`，不保存 | 源文件字节不变 | Rust 指纹单测 |
+| D2 | 渲染 | viewing 模式打开各 fixture | 版式可接受（中文：标题/章节号正常；**两端对齐正文**无异常字距；**下划线填空**与 WPS 接近 — **当前未通过**，见 DOCX_CJK_LAYOUT） | 人工 |
+| D3 | 普通文本 | editing：改字 → 保存 | 无修复提示 | 人工 |
+| D4 | 段落样式 | 应用标题/正文 | 样式名保留 | 人工 |
+| D5 | 列表 | 增删列表项 | 层级正确 | 人工 |
+| D6 | 表格 | 编辑单元格 | 表格完整 | 人工 |
+| D7 | 图片 | 打开含图 docx（若有） | 图片仍在 | 人工 |
+| D8 | 冲突 | 外部改文件后保存 | UI 报冲突，不覆盖 | 人工 + `cargo test` |
+| D9 | 备份 | 首次写盘 | `app_data/backups` 有 `.backup` | `cargo test` |
+| D10 | 脚注/修订 | 打开 `docx-unsupported-hint.docx` | 只读或提示 | 人工 |
+
+## 白名单配置
+
+运行时策略见 [`apps/desktop/src/features/docx/edit-policy.ts`](../apps/desktop/src/features/docx/edit-policy.ts)。
+
+- `defaultEditingEnabled: true` — M2 Beta 在 D3–D7 人工签核通过前，可在 `M2_SIGNOFF.md` 中标记为「待 Word 复测」。
+- 检测到 `unsupported-features` 文档特征时强制只读（见 `shouldForceReadOnlyDocx`）。
+
+## 导出步骤（人工）
+
+1. `pnpm dev`，打开 fixture。
+2. 编辑后点击「保存」或开发菜单导出。
+3. 在 Word 中打开保存后的文件，对照上表勾选。
+
+## 记录
+
+| 日期 | 执行人 | D3–D7 结果 | 备注 |
+|------|--------|------------|------|
+| — | — | 待签核 | M2 代码就绪后由维护者在 macOS + Word 填写 |

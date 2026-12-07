@@ -107,6 +107,27 @@ export async function closeFileSession(fileId: string): Promise<void> {
   await tauriInvoke("close_file_session", { fileId });
 }
 
+export async function pickSavePath(
+  suggestedName: string,
+  extension: string,
+): Promise<string | null> {
+  const path = await tauriInvoke<string | null>("pick_save_path", {
+    suggestedName,
+    extension,
+  });
+  return path;
+}
+
+export async function writeBytesToPath(
+  path: string,
+  bytes: Uint8Array,
+): Promise<void> {
+  await tauriInvoke("write_bytes_to_path", {
+    path,
+    bytes: Array.from(bytes),
+  });
+}
+
 export async function writeAssetRelative(
   fileId: string,
   relativePath: string,

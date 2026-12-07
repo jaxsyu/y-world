@@ -1,7 +1,7 @@
 {
   "name": "@yworld/desktop",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0-beta.1",
   "type": "module",
   "scripts": {
     "dev": "tauri dev",
@@ -24,9 +24,13 @@
     "@codemirror/view": "^6.36.4",
     "@embedpdf/engine": "3.6.0",
     "@embedpdf/react": "3.6.0",
+    "@fontsource/noto-sans-sc": "^5.3.1",
+    "@fontsource/noto-serif-sc": "^5.3.1",
     "@milkdown/crepe": "^7.23.1",
+    "@superdoc/fonts": "^0.8.0",
     "@tauri-apps/api": "^2.4.0",
     "@tauri-apps/plugin-opener": "^2.2.0",
+    "fflate": "^0.8.3",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-router-dom": "^7.6.0",

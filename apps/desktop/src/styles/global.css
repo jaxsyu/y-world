@@ -122,6 +122,7 @@ button {
   grid-template-columns: 260px 1fr;
   flex: 1;
   min-height: 0;
+  min-width: 0;
 }
 
 .sidebar {
@@ -157,6 +158,35 @@ button {
 .main {
   padding: 0.75rem;
   overflow: auto;
+  min-height: 0;
+  min-width: 0;
+}
+
+/* SuperDoc `contained: true` needs a definite height; scroll stays inside the editor. */
+.main:has(.docx-spike) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.main:has(.docx-spike) .engine-host-pane:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.main:has(.docx-spike) .engine-host {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.main:has(.docx-spike) .file-header {
+  flex-shrink: 0;
 }
 
 .file-list {
@@ -303,4 +333,151 @@ button {
 .pdf-loading {
   color: var(--text-muted);
   padding: 1rem;
+}
+
+.app-shell--focus .app-header .tab-bar,
+.app-shell--focus .app-header .header-actions button:not(:last-child) {
+  display: none;
+}
+
+.focus-exit-fab {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 40;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgb(0 0 0 / 0.45);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 10vh 1rem 1rem;
+}
+
+.modal {
+  width: min(420px, 100%);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1rem;
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.75rem;
+}
+
+.modal-close {
+  border: none;
+  background: transparent;
+  font-size: 1.25rem;
+  color: inherit;
+}
+
+.settings-body label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-bottom: 0.75rem;
+}
+
+.shortcut-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0;
+}
+
+.shortcut-list li {
+  margin: 0.25rem 0;
+}
+
+.command-palette {
+  width: min(520px, 100%);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.75rem;
+}
+
+.command-palette input {
+  width: 100%;
+  padding: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.command-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: 50vh;
+  overflow: auto;
+}
+
+.command-list button {
+  width: 100%;
+  text-align: left;
+  padding: 0.4rem 0.5rem;
+  border: none;
+  background: transparent;
+  color: inherit;
+}
+
+.command-list button:hover {
+  background: var(--border);
+}
+
+.pdf-thumbnails {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  padding: 0.5rem 0;
+  margin-bottom: 0.5rem;
+}
+
+.pdf-thumb-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  padding: 0.25rem;
+  font-size: 0.75rem;
+}
+
+.sidebar-hint {
+  padding: 0 0.5rem;
+}
+
+.docx-spike {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.docx-spike > .muted {
+  flex-shrink: 0;
+}
+
+.docx-host {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.docx-toolbar {
+  flex-shrink: 0;
 }

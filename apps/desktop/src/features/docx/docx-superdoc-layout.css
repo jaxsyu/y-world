@@ -1,0 +1,63 @@
+/**
+ * SuperDoc host integration (see docs.superdoc.dev contained mode).
+ * Toolbar lives in `.docx-toolbar`; only `.docx-host` mounts the editor.
+ */
+
+.docx-toolbar {
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+
+.docx-toolbar .superdoc-toolbar {
+  width: max-content;
+  min-width: 100%;
+}
+
+.docx-host {
+  overflow: auto;
+}
+
+.docx-host .superdoc,
+.docx-host .superdoc__layers {
+  min-height: 0;
+  min-width: 0;
+}
+
+/*
+ * `contained: true` forces height:100% on the document shell and can distort
+ * paginated CJK layout (extra breaks / distributed-line gaps). Scroll the host.
+ */
+.docx-host .superdoc--contained .superdoc__document,
+.docx-host .superdoc--contained .superdoc__sub-document {
+  height: auto !important;
+}
+
+.docx-host .superdoc--contained .superdoc__sub-document {
+  overflow: visible !important;
+}
+
+/*
+ * V2 context menu rows can stretch to the layers panel height; `.superdoc svg`
+ * is width/height 100%, so icons without a fixed wrapper become huge.
+ */
+.docx-host .superdoc__layers button {
+  flex: 0 0 auto;
+  align-items: center;
+  max-height: none;
+}
+
+.docx-host .superdoc__layers button > svg:only-child,
+.docx-host .superdoc__layers button > svg:first-child {
+  width: 1rem;
+  height: 1rem;
+  max-width: 1rem;
+  max-height: 1rem;
+  flex: 0 0 1rem;
+}
+
+.docx-host .sd-surface-floating {
+  max-height: min(70vh, calc(100% - 2rem));
+}

@@ -10,7 +10,12 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes("node_modules/superdoc")) {
+          if (
+            id.includes("node_modules/superdoc") ||
+            id.includes("node_modules/@superdoc/fonts") ||
+            id.includes("node_modules/@fontsource/noto-serif-sc") ||
+            id.includes("node_modules/@fontsource/noto-sans-sc")
+          ) {
             return "vendor-superdoc";
           }
           if (id.includes("node_modules/@embedpdf")) {
