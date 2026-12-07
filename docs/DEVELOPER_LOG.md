@@ -15,6 +15,7 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 - [x] `RELEASE_macOS.md`, `M2_SIGNOFF.md`, `PDF_PAGE_OPS.md` scaffold
 - [x] 人工验收 D2、D3–D8、D10、PDF 批注外链（2026-12-07，[M2_SIGNOFF.md](./M2_SIGNOFF.md)）
 - [ ] Apple signing / notarization + Tauri updater（对外分发前，见 RELEASE_macOS.md）
+- [x] 进入 M3 前的前端界面重构（2026-12-08 验收，见 [前端界面改造方案.md](./前端界面改造方案.md)）
 
 ### M1 — internal Alpha (macOS-first)
 
@@ -33,6 +34,18 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 ### Environment / hygiene
 
 - [ ] Recommended Cursor extensions (rust-analyzer, ESLint, Prettier; Tauri optional)
+
+---
+
+## 2026-12-08 — 前端界面重构（M3 前）
+
+**文档：** [前端界面改造方案.md](./前端界面改造方案.md)。维护者同日验收通过。
+
+**界面：** 语义色与系统标题栏主题；文档壳（标签、`+`、大纲侧栏、查找条、状态横幅、拖放）；开始页与最近文件按本地日期分组；设置单栏、命令面板（`⌘/Ctrl+Shift+P`）与各格式工具条外观。大纲可按层级展开并跳转。PDF 缩略图竖排并可跳页。
+
+**配套：** `forget_recent` 只改列表不删文件；新建 DOCX 使用 `docs/template.docx`；非 md/docx/pdf 不写入最近列表、不打开成标签。窗口最小 800×560。未改原子保存、指纹和冲突判定。
+
+**签核后仍未做：** macOS 签名/公证、Windows、M3 AI。
 
 ---
 

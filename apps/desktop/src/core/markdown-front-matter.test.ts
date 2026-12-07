@@ -19,8 +19,8 @@ describe("markdownOutlineFromBody", () => {
   it("extracts heading levels", () => {
     const outline = markdownOutlineFromBody("# A\n## B");
     expect(outline).toEqual([
-      { level: 1, title: "A" },
-      { level: 2, title: "B" },
+      { level: 1, title: "A", target: "0" },
+      { level: 2, title: "B", target: "1" },
     ]);
   });
 });

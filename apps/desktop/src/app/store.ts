@@ -10,6 +10,7 @@ export interface TabState {
   fileId: string;
   dirty: boolean;
   status: DocumentStatus;
+  bannerCollapsed: boolean;
 }
 
 interface AppState {
@@ -20,6 +21,8 @@ interface AppState {
   sidebarPanel: "recents" | "outline" | "find" | "thumbnails";
   focusMode: boolean;
   findQuery: string;
+  findOpen: boolean;
+  reloadNonce: Record<string, number>;
   outlineNavigate: ((item: OutlineItem) => void) | null;
   addOpened: (dtos: OpenedFileDto[]) => void;
   setActive: (fileId: string | null) => void;
@@ -29,15 +32,22 @@ interface AppState {
   setEditGeneration: (fileId: string, gen: number) => void;
   setSidebarPanel: (panel: AppState["sidebarPanel"]) => void;
   setFindQuery: (query: string) => void;
+  setFindOpen: (open: boolean) => void;
   setOutlineNavigate: (handler: ((item: OutlineItem) => void) | null) => void;
   setFocusMode: (on: boolean) => void;
+  collapseBanner: (fileId: string) => void;
+  expandBanner: (fileId: string) => void;
+  bumpReload: (fileId: string) => void;
 }
 
 function ensureTab(tabs: TabState[], fileId: string): TabState[] {
   if (tabs.some((t) => t.fileId === fileId)) {
     return tabs;
   }
-  return [...tabs, { fileId, dirty: false, status: "clean" }];
+  return [
+    ...tabs,
+    { fileId, dirty: false, status: "clean", bannerCollapsed: false },
+  ];
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -47,6 +57,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   editGenerations: {},
   sidebarPanel: "recents",
   findQuery: "",
+  findOpen: false,
+  reloadNonce: {},
   outlineNavigate: null,
   focusMode: false,
 
@@ -86,6 +98,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     const nextFiles = state.files.filter((f) => f.fileId !== fileId);
     const restGens = { ...state.editGenerations };
     delete restGens[fileId];
+    const restReloads = { ...state.reloadNonce };
+    delete restReloads[fileId];
     dropMarkdownTabState(fileId);
     let nextActive = state.activeFileId;
     if (state.activeFileId === fileId) {
@@ -97,22 +111,50 @@ export const useAppStore = create<AppState>((set, get) => ({
       files: nextFiles,
       activeFileId: nextActive,
       editGenerations: restGens,
+      reloadNonce: restReloads,
     });
     return nextActive;
   },
 
   setTabDirty: (fileId, dirty) =>
     set((s) => ({
-      tabs: s.tabs.map((t) =>
-        t.fileId === fileId
-          ? { ...t, dirty, status: dirty ? "dirty" : "clean" }
-          : t,
-      ),
+      tabs: s.tabs.map((t) => {
+        if (t.fileId !== fileId) {
+          return t;
+        }
+        if (!dirty) {
+          return {
+            ...t,
+            dirty: false,
+            status: "clean",
+            bannerCollapsed: false,
+          };
+        }
+        if (
+          t.status === "conflict" ||
+          t.status === "error" ||
+          t.status === "saving"
+        ) {
+          return { ...t, dirty: true };
+        }
+        return { ...t, dirty: true, status: "dirty" };
+      }),
     })),
 
   setTabStatus: (fileId, status) =>
     set((s) => ({
-      tabs: s.tabs.map((t) => (t.fileId === fileId ? { ...t, status } : t)),
+      tabs: s.tabs.map((t) =>
+        t.fileId === fileId
+          ? {
+              ...t,
+              status,
+              bannerCollapsed:
+                status === "conflict" || status === "error"
+                  ? false
+                  : t.bannerCollapsed,
+            }
+          : t,
+      ),
     })),
 
   setEditGeneration: (fileId, gen) =>
@@ -122,6 +164,26 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setSidebarPanel: (panel) => set({ sidebarPanel: panel }),
   setFindQuery: (query) => set({ findQuery: query }),
+  setFindOpen: (open) => set({ findOpen: open }),
+  collapseBanner: (fileId) =>
+    set((s) => ({
+      tabs: s.tabs.map((t) =>
+        t.fileId === fileId ? { ...t, bannerCollapsed: true } : t,
+      ),
+    })),
+  expandBanner: (fileId) =>
+    set((s) => ({
+      tabs: s.tabs.map((t) =>
+        t.fileId === fileId ? { ...t, bannerCollapsed: false } : t,
+      ),
+    })),
+  bumpReload: (fileId) =>
+    set((s) => ({
+      reloadNonce: {
+        ...s.reloadNonce,
+        [fileId]: (s.reloadNonce[fileId] ?? 0) + 1,
+      },
+    })),
   setOutlineNavigate: (handler) => set({ outlineNavigate: handler }),
   setFocusMode: (on) => set({ focusMode: on }),
 }));

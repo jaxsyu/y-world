@@ -4,11 +4,41 @@ import { applyDocumentFontAliases } from "./docx-font-aliases";
 import { patchDocxEastAsiaThemeFonts } from "./docx-eastasia-theme-patch";
 import { yworldDocxFonts } from "./docx-fonts";
 import "./docx-superdoc-layout.css";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Locale } from "@/app/i18n";
 import { t } from "@/app/i18n";
 import type { OpenedFile, OutlineItem } from "@/core/document-engine";
+import type { FindController, FindCount } from "@/core/find-controller";
 import { docxBlobToUint8Array } from "./blob-from-export";
+
+function findOutlineTarget(host: HTMLElement, title: string): Element | null {
+  const wanted = title.replace(/\s+/g, " ").trim();
+  if (!wanted) {
+    return null;
+  }
+  const nodes = host.querySelectorAll(
+    ".superdoc-fragment, .ts-para, .superdoc-line, h1, h2, h3, h4, h5, h6",
+  );
+  for (const node of nodes) {
+    const text = (node.textContent ?? "").replace(/\s+/g, " ").trim();
+    if (text !== wanted) {
+      continue;
+    }
+    const nested = Array.from(node.children).some(
+      (child) => (child.textContent ?? "").replace(/\s+/g, " ").trim() === wanted,
+    );
+    if (!nested) {
+      return node;
+    }
+  }
+  for (const node of nodes) {
+    const text = (node.textContent ?? "").replace(/\s+/g, " ").trim();
+    if (text.startsWith(wanted) && text.length <= wanted.length + 4) {
+      return node;
+    }
+  }
+  return null;
+}
 
 export interface DocxEngineHandle {
   exportDocx: () => Promise<Uint8Array>;
@@ -21,6 +51,9 @@ interface DocxSpikeProps {
   locale: Locale;
   readOnly?: boolean;
   findQuery?: string;
+  isActive?: boolean;
+  onRegisterFind?: (controller: FindController | null) => void;
+  onFindCount?: (count: FindCount | null) => void;
   onOutlineChange?: (items: OutlineItem[]) => void;
   onRegisterOutlineNavigator?: (
     handler: ((item: OutlineItem) => void) | null,
@@ -36,6 +69,9 @@ export function DocxSpike({
   locale,
   readOnly = true,
   findQuery = "",
+  isActive = true,
+  onRegisterFind,
+  onFindCount,
   onOutlineChange,
   onRegisterOutlineNavigator,
   onRegisterExport,
@@ -50,10 +86,19 @@ export function DocxSpike({
   const onDirtyRef = useRef(onDirty);
   const onRegisterExportRef = useRef(onRegisterExport);
   const onRegisterOutlineNavigatorRef = useRef(onRegisterOutlineNavigator);
+  const onRegisterFindRef = useRef(onRegisterFind);
+  const onFindCountRef = useRef(onFindCount);
+  const lastOutlineRef = useRef<OutlineItem[] | null>(null);
+  const [editorReady, setEditorReady] = useState(false);
+  const [readonlyBarOpen, setReadonlyBarOpen] = useState(true);
+  const isActiveRef = useRef(isActive);
   onOutlineRef.current = onOutlineChange;
+  isActiveRef.current = isActive;
   onDirtyRef.current = onDirty;
   onRegisterExportRef.current = onRegisterExport;
   onRegisterOutlineNavigatorRef.current = onRegisterOutlineNavigator;
+  onRegisterFindRef.current = onRegisterFind;
+  onFindCountRef.current = onFindCount;
 
   useEffect(() => {
     const container = containerRef.current;
@@ -64,7 +109,17 @@ export function DocxSpike({
 
     let cancelled = false;
     let instance: SuperDoc | null = null;
+    let unobserve: (() => void) | undefined;
     readyRef.current = false;
+    setEditorReady(false);
+    lastOutlineRef.current = null;
+
+    const publishOutline = (items: OutlineItem[]) => {
+      lastOutlineRef.current = items;
+      if (isActiveRef.current) {
+        onOutlineRef.current?.(items);
+      }
+    };
 
     const frame = requestAnimationFrame(() => {
       if (cancelled) {
@@ -171,9 +226,30 @@ export function DocxSpike({
           return;
         }
         readyRef.current = true;
+        const search = instance.ui?.search;
+        if (search) {
+          unobserve = search.observe((snapshot) => {
+            if (!snapshot.query) {
+              onFindCountRef.current?.(null);
+              return;
+            }
+            onFindCountRef.current?.({
+              current: snapshot.activeIndex >= 0 ? snapshot.activeIndex + 1 : 0,
+              total: snapshot.total,
+            });
+          });
+          onRegisterFindRef.current?.({
+            next: () => {
+              search.next();
+            },
+            previous: () => {
+              search.previous();
+            },
+          });
+        }
         await applyDocumentFontAliases(instance);
         const api = instance.getDocumentApi();
-        if (!api || !onOutlineRef.current) {
+        if (!api) {
           return;
         }
         const info = await Promise.resolve(api.info({}));
@@ -184,32 +260,28 @@ export function DocxSpike({
         }));
         if (items.length === 0 && api.bookmarks) {
           const bookmarks = await Promise.resolve(api.bookmarks.list());
-          if (
-            !cancelled &&
-            bookmarks.items.length > 0 &&
-            onOutlineRef.current
-          ) {
-            onOutlineRef.current(
+          if (cancelled) {
+            return;
+          }
+          if (bookmarks.items.length > 0) {
+            publishOutline(
               bookmarks.items.map((entry) => ({
                 title: entry.name,
                 level: 1,
               })),
             );
+            return;
           }
-          return;
         }
-        onOutlineRef.current(items);
+        if (!cancelled) {
+          publishOutline(items);
+        }
       };
 
       instance.on("ready", () => {
         void onReady();
-        onRegisterOutlineNavigatorRef.current?.((item) => {
-          const id = item.target;
-          if (!id || !instanceRef.current) {
-            return;
-          }
-          void instanceRef.current.scrollToElement(id);
-        });
+        readyRef.current = true;
+        setEditorReady(true);
       });
     });
 
@@ -217,6 +289,8 @@ export function DocxSpike({
       cancelled = true;
       readyRef.current = false;
       cancelAnimationFrame(frame);
+      unobserve?.();
+      onRegisterFindRef.current?.(null);
       onRegisterExportRef.current?.(null);
       instance?.destroy();
       instance = null;
@@ -225,9 +299,56 @@ export function DocxSpike({
       container.replaceChildren();
       toolbar.replaceChildren();
     };
-  }, [file.fileId, bytes, readOnly]);
+  }, [bytes, file.fileId, readOnly]);
 
   useEffect(() => {
+    if (!isActive || lastOutlineRef.current == null) {
+      return;
+    }
+    onOutlineRef.current?.(lastOutlineRef.current);
+  }, [isActive]);
+
+  useEffect(() => {
+    if (!isActive || !editorReady) {
+      return;
+    }
+    onRegisterOutlineNavigatorRef.current?.((item) => {
+      const host = containerRef.current;
+      const active = instanceRef.current;
+      if (!host || !active) {
+        return;
+      }
+      if (item.target) {
+        void active.scrollToElement(item.target);
+      }
+      findOutlineTarget(host, item.title)?.scrollIntoView({ block: "start" });
+    });
+    return () => onRegisterOutlineNavigatorRef.current?.(null);
+  }, [editorReady, isActive]);
+
+  useEffect(() => {
+    if (!isActive || !readyRef.current) {
+      return;
+    }
+    const search = instanceRef.current?.ui?.search;
+    if (!search) {
+      return;
+    }
+    onRegisterFindRef.current?.({
+      next: () => {
+        search.next();
+      },
+      previous: () => {
+        search.previous();
+      },
+    });
+    return () => onRegisterFindRef.current?.(null);
+  }, [isActive]);
+
+  useEffect(() => {
+    if (!isActive) {
+      return;
+    }
     const query = findQuery.trim();
     const timer = window.setTimeout(() => {
       const instance = instanceRef.current;
@@ -244,24 +365,35 @@ export function DocxSpike({
           return;
         }
         search.find(query);
-        search.next();
       } catch {
         /* search before layout settle — ignore */
       }
     }, 200);
     return () => window.clearTimeout(timer);
-  }, [findQuery]);
+  }, [findQuery, isActive]);
 
-  const hintKey: import("@/app/i18n").MessageKey = readOnly
-    ? shouldForceReadOnlyHint(file.displayName)
-      ? "docxUnsupportedReadonlyHint"
-      : "docxReadonlyHint"
-    : "docxEditingHint";
+  useEffect(() => {
+    setReadonlyBarOpen(true);
+  }, [file.fileId]);
+
+  const forcedReadOnly = readOnly && shouldForceReadOnlyHint(file.displayName);
 
   return (
     <div className="docx-spike">
-      <p className="muted">{t(locale, hintKey)}</p>
-      <div ref={toolbarRef} className="docx-toolbar" />
+      {forcedReadOnly && readonlyBarOpen ? (
+        <div className="docx-readonly-bar">
+          <p>{t(locale, "docxReadonlyBar")}</p>
+          <button type="button" onClick={() => setReadonlyBarOpen(false)}>
+            {t(locale, "dismiss")}
+          </button>
+        </div>
+      ) : null}
+      <div className="docx-toolbar-row">
+        <div ref={toolbarRef} className="docx-toolbar" />
+        <span className="docx-mode-mark">
+          {readOnly ? t(locale, "docxReadonlyMark") : t(locale, "docxEditable")}
+        </span>
+      </div>
       <div ref={containerRef} className="docx-host" />
     </div>
   );

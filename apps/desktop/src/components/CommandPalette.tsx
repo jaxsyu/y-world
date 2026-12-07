@@ -6,6 +6,7 @@ export interface CommandAction {
   id: string;
   label: string;
   run: () => void;
+  disabled?: boolean;
 }
 
 interface CommandPaletteProps {
@@ -22,11 +23,13 @@ export function CommandPalette({
   onClose,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState("");
+  const [index, setIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (open) {
       setQuery("");
+      setIndex(0);
       requestAnimationFrame(() => inputRef.current?.focus());
     }
   }, [open]);
@@ -42,6 +45,8 @@ export function CommandPalette({
   if (!open) {
     return null;
   }
+
+  const selected = filtered.length === 0 ? 0 : index % filtered.length;
 
   return (
     <div className="modal-backdrop palette-backdrop" role="presentation" onClick={onClose}>
@@ -59,28 +64,65 @@ export function CommandPalette({
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Escape") {
+              e.preventDefault();
               onClose();
-            }
-            if (e.key === "Enter" && filtered[0]) {
-              filtered[0].run();
+            } else if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setIndex((current) =>
+                filtered.length === 0 ? 0 : (current + 1) % filtered.length,
+              );
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setIndex((current) =>
+                filtered.length === 0
+                  ? 0
+                  : (current - 1 + filtered.length) % filtered.length,
+              );
+            } else if (e.key === "Enter") {
+              const action = filtered[index % filtered.length];
+              if (!action || action.disabled) {
+                return;
+              }
+              e.preventDefault();
+              action.run();
               onClose();
             }
           }}
         />
         <ul className="command-list">
-          {filtered.map((action) => (
-            <li key={action.id}>
-              <button
-                type="button"
-                onClick={() => {
-                  action.run();
-                  onClose();
-                }}
-              >
-                {action.label}
-              </button>
-            </li>
-          ))}
+          {filtered.map((action, actionIndex) => {
+            const showSoon =
+              action.disabled &&
+              (actionIndex === 0 || !filtered[actionIndex - 1]?.disabled);
+            return (
+              <li key={action.id}>
+                {showSoon ? (
+                  <p className="command-soon-label">{t(locale, "comingSoon")}</p>
+                ) : null}
+                <button
+                  type="button"
+                  className={
+                    action.disabled
+                      ? "is-soon"
+                      : actionIndex === selected
+                        ? "is-selected"
+                        : ""
+                  }
+                  aria-disabled={action.disabled}
+                  onMouseEnter={() => setIndex(actionIndex)}
+                  onClick={() => {
+                    if (action.disabled) {
+                      return;
+                    }
+                    action.run();
+                    onClose();
+                  }}
+                >
+                  {action.label}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       </div>
     </div>

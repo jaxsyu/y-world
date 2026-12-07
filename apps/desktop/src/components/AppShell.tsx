@@ -4,7 +4,11 @@ import { applyTheme, loadThemeMode, saveThemeMode, type ThemeMode } from "@/app/
 import { loadLocale, saveLocale, t, type Locale } from "@/app/i18n";
 import { useAppStore } from "@/app/store";
 import {
+  adoptDiskBaseline,
+  blankDocxTemplate,
   closeFileSession,
+  findOpenSession,
+  forgetRecent,
   listRecents,
   listRecoverySnapshots,
   pickOpenFiles,
@@ -15,34 +19,90 @@ import {
   type RecentEntryDto,
   type RecoveryListing,
 } from "@/services/file-service";
+import { formatFromPath } from "@/core/format";
+import { fileNameOf } from "@/core/path-label";
 import type { OutlineItem } from "@/core/document-engine";
+import type { FindController, FindCount } from "@/core/find-controller";
 import { encodeMarkdownUtf8 } from "@/core/markdown-encoding";
 import {
   markdownExportFilename,
   markdownToExportHtml,
 } from "@/core/markdown-export";
 import { splitFrontMatter } from "@/core/markdown-front-matter";
+import { dropMarkdownTabState } from "@/core/markdown-tab-cache";
 import { EngineHost } from "./EngineHost";
-import { OutlinePanel } from "./OutlinePanel";
-import { RecoveryModal } from "./RecoveryModal";
 import { FileServicePanel } from "./FileServicePanel";
 import { SettingsDialog } from "./SettingsDialog";
 import { CommandPalette, type CommandAction } from "./CommandPalette";
+import { TabBar } from "./TabBar";
+import { PlusMenu } from "./PlusMenu";
+import { DocumentSidebar } from "./DocumentSidebar";
+import { FindBar } from "./FindBar";
+import { StatusBanner } from "./StatusBanner";
+import { DropOverlay } from "./DropOverlay";
+import { StartPage } from "./StartPage";
+import { RecoveryModal } from "./RecoveryModal";
+
+const SIDEBAR_KEY = "yworld-sidebar";
+const NARROW_PX = 860;
+const WIDE_PX = 940;
+
+function loadSidebarPref(): "open" | "closed" | null {
+  try {
+    const value = localStorage.getItem(SIDEBAR_KEY);
+    if (value === "open" || value === "closed") {
+      return value;
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+function sameOutline(a: OutlineItem[], b: OutlineItem[]) {
+  return (
+    a.length === b.length &&
+    a.every(
+      (item, index) =>
+        item.title === b[index]?.title &&
+        item.level === b[index]?.level &&
+        item.target === b[index]?.target,
+    )
+  );
+}
+
+function saveSidebarPref(value: "open" | "closed") {
+  try {
+    localStorage.setItem(SIDEBAR_KEY, value);
+  } catch {
+    /* ignore */
+  }
+}
 
 export function AppShell() {
   const files = useAppStore((s) => s.files);
   const tabs = useAppStore((s) => s.tabs);
   const activeFileId = useAppStore((s) => s.activeFileId);
-  const sidebarPanel = useAppStore((s) => s.sidebarPanel);
   const findQuery = useAppStore((s) => s.findQuery);
+  const findOpen = useAppStore((s) => s.findOpen);
   const focusMode = useAppStore((s) => s.focusMode);
+  const reloadNonce = useAppStore((s) =>
+    s.activeFileId ? (s.reloadNonce[s.activeFileId] ?? 0) : 0,
+  );
   const addOpened = useAppStore((s) => s.addOpened);
   const setActive = useAppStore((s) => s.setActive);
   const closeTab = useAppStore((s) => s.closeTab);
-  const setSidebarPanel = useAppStore((s) => s.setSidebarPanel);
   const outlineNavigate = useAppStore((s) => s.outlineNavigate);
   const setOutlineNavigate = useAppStore((s) => s.setOutlineNavigate);
   const setFocusMode = useAppStore((s) => s.setFocusMode);
+  const setFindOpen = useAppStore((s) => s.setFindOpen);
+  const setFindQuery = useAppStore((s) => s.setFindQuery);
+  const collapseBanner = useAppStore((s) => s.collapseBanner);
+  const expandBanner = useAppStore((s) => s.expandBanner);
+  const setEditGeneration = useAppStore((s) => s.setEditGeneration);
+  const setTabDirty = useAppStore((s) => s.setTabDirty);
+  const bumpReload = useAppStore((s) => s.bumpReload);
+
   const [locale, setLocale] = useState<Locale>(() => loadLocale());
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => loadThemeMode());
   const [recents, setRecents] = useState<RecentEntryDto[]>([]);
@@ -50,24 +110,102 @@ export function AppShell() {
     null,
   );
   const [outlineItems, setOutlineItems] = useState<OutlineItem[]>([]);
+  const [outlineReady, setOutlineReady] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [plusOpen, setPlusOpen] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [bannerNotes, setBannerNotes] = useState<Record<string, string>>({});
+  const [sidebarPref, setSidebarPref] = useState(loadSidebarPref);
+  const [narrowHold, setNarrowHold] = useState(
+    () => window.innerWidth < NARROW_PX,
+  );
+  const [pdfPanel, setPdfPanel] = useState<"outline" | "thumbnails">("outline");
+  const [findCount, setFindCount] = useState<FindCount | null>(null);
+  const [thumbHost, setThumbHost] = useState<HTMLDivElement | null>(null);
 
   const saveHandlerRef = useRef<(() => Promise<boolean>) | null>(null);
+  const bytesGetterRef = useRef<(() => Promise<Uint8Array | null>) | null>(null);
+  const findControllerRef = useRef<FindController | null>(null);
   const markdownExportRef = useRef<
     (() => { serialized: string; displayName: string } | null) | null
   >(null);
+  const plusButtonRef = useRef<HTMLButtonElement>(null);
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
+  const focusButtonRef = useRef<HTMLButtonElement>(null);
+  const findInputRef = useRef<HTMLInputElement>(null);
+  const paletteRestoreRef = useRef<HTMLElement | null>(null);
+  const registerFind = useCallback((controller: FindController | null) => {
+    findControllerRef.current = controller;
+  }, []);
+  const reportFindCount = useCallback((count: FindCount | null) => {
+    setFindCount((current) => {
+      if (current == null && count == null) {
+        return current;
+      }
+      if (
+        current &&
+        count &&
+        current.current === count.current &&
+        current.total === count.total
+      ) {
+        return current;
+      }
+      return count;
+    });
+  }, []);
+  const reportOutline = useCallback((items: OutlineItem[]) => {
+    setOutlineItems((current) => (sameOutline(current, items) ? current : items));
+    setOutlineReady(true);
+  }, []);
 
   const activeFile = files.find((f) => f.fileId === activeFileId) ?? null;
+  const activeTab = tabs.find((tab) => tab.fileId === activeFileId) ?? null;
   const modKey =
     typeof navigator !== "undefined" && /Mac/i.test(navigator.platform)
       ? "⌘"
       : "Ctrl";
 
-  useEffect(() => {
+  const noOutline =
+    outlineReady &&
+    outlineItems.length === 0 &&
+    activeFile?.format !== "pdf";
+  const explicitOpen =
+    sidebarPref === "open" || (sidebarPref === null && !noOutline);
+  const sidebarVisible =
+    !focusMode && !narrowHold && explicitOpen && files.length > 0;
+
+  const outlineFileRef = useRef<string | null | undefined>(undefined);
+  if (outlineFileRef.current !== activeFileId) {
+    outlineFileRef.current = activeFileId;
     setOutlineItems([]);
+    setOutlineReady(false);
     setOutlineNavigate(null);
-  }, [activeFileId, setOutlineNavigate]);
+  }
+
+  useEffect(() => {
+    setFindCount(null);
+    findControllerRef.current = null;
+  }, [activeFileId]);
+
+  useEffect(() => {
+    const onResize = () => {
+      const width = window.innerWidth;
+      setNarrowHold((current) => {
+        if (width < NARROW_PX) {
+          return true;
+        }
+        if (width > WIDE_PX) {
+          return false;
+        }
+        return current;
+      });
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   const refreshRecents = useCallback(async () => {
     const list = await listRecents();
@@ -76,14 +214,67 @@ export function AppShell() {
 
   const openPaths = useCallback(
     async (paths: string[]) => {
-      const opened = await registerPaths(paths);
+      const supported = paths.filter((path) => formatFromPath(path) !== "unknown");
+      const rejected = paths.filter((path) => formatFromPath(path) === "unknown");
+      if (rejected.length) {
+        const names = rejected.map(fileNameOf).join(locale === "zh-CN" ? "、" : ", ");
+        setNotice(`${t(locale, "unsupportedFormat")} ${names}`);
+      } else {
+        setNotice(null);
+      }
+      if (!supported.length) {
+        return;
+      }
+      const opened = await registerPaths(supported);
       if (opened.length) {
         addOpened(opened);
       }
       await refreshRecents();
     },
-    [addOpened, refreshRecents],
+    [addOpened, locale, refreshRecents],
   );
+
+  const openPicker = useCallback(async () => {
+    const opened = await pickOpenFiles();
+    if (opened.length) {
+      addOpened(opened);
+      await refreshRecents();
+    }
+  }, [addOpened, refreshRecents]);
+
+  const createMarkdown = useCallback(async () => {
+    const path = await pickSavePath("未命名.md", "md");
+    if (!path) {
+      return;
+    }
+    try {
+      await writeBytesToPath(path, encodeMarkdownUtf8("# \n"));
+      await openPaths([path]);
+      setNotice(null);
+    } catch {
+      setNotice(t(locale, "createFailed"));
+    }
+  }, [locale, openPaths]);
+
+  const createDocx = useCallback(async () => {
+    const path = await pickSavePath("未命名.docx", "docx");
+    if (!path) {
+      return;
+    }
+    try {
+      const bytes = await blankDocxTemplate();
+      await writeBytesToPath(path, bytes);
+      await openPaths([path]);
+      setNotice(null);
+    } catch {
+      setNotice(t(locale, "createFailed"));
+    }
+  }, [locale, openPaths]);
+
+  const closePlus = useCallback(() => {
+    setPlusOpen(false);
+    requestAnimationFrame(() => plusButtonRef.current?.focus());
+  }, []);
 
   useEffect(() => {
     applyTheme(themeMode);
@@ -99,15 +290,26 @@ export function AppShell() {
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
-    void getCurrentWindow()
-      .onDragDropEvent(async (event) => {
-        if (event.payload.type === "drop") {
+    try {
+      void getCurrentWindow()
+        .onDragDropEvent(async (event) => {
+          if (event.payload.type === "enter" || event.payload.type === "over") {
+            setDragOver(true);
+            return;
+          }
+          if (event.payload.type === "leave") {
+            setDragOver(false);
+            return;
+          }
+          setDragOver(false);
           await openPaths(event.payload.paths);
-        }
-      })
-      .then((fn) => {
-        unlisten = fn;
-      });
+        })
+        .then((fn) => {
+          unlisten = fn;
+        });
+    } catch {
+      /* getCurrentWindow throws when Tauri internals are absent */
+    }
     return () => {
       unlisten?.();
     };
@@ -127,7 +329,9 @@ export function AppShell() {
     })();
   }, [openPaths, refreshRecents]);
 
-  const handleCloseTabRef = useRef<(fileId: string) => Promise<void>>(async () => {});
+  const handleCloseTabRef = useRef<(fileId: string) => Promise<void>>(
+    async () => {},
+  );
   handleCloseTabRef.current = async (fileId: string) => {
     closeTab(fileId);
     try {
@@ -137,13 +341,92 @@ export function AppShell() {
     }
   };
 
-  const openPicker = useCallback(async () => {
-    const opened = await pickOpenFiles();
-    if (opened.length) {
-      addOpened(opened);
-      await refreshRecents();
+  const noteFor = (fileId: string, message: string) => {
+    setBannerNotes((current) => ({ ...current, [fileId]: message }));
+  };
+
+  const reloadActive = useCallback(async () => {
+    const fileId = useAppStore.getState().activeFileId;
+    if (!fileId) {
+      return;
     }
-  }, [addOpened, refreshRecents]);
+    try {
+      await adoptDiskBaseline(fileId);
+      dropMarkdownTabState(fileId);
+      setEditGeneration(fileId, 0);
+      bumpReload(fileId);
+      setTabDirty(fileId, false);
+      noteFor(fileId, "");
+    } catch {
+      noteFor(fileId, t(locale, "saveFailedBanner"));
+    }
+  }, [bumpReload, locale, setEditGeneration, setTabDirty]);
+
+  const saveAsActive = useCallback(async () => {
+    const state = useAppStore.getState();
+    const fileId = state.activeFileId;
+    const file = state.files.find((item) => item.fileId === fileId);
+    if (!fileId || !file) {
+      return;
+    }
+    const bytes = await bytesGetterRef.current?.();
+    if (!bytes) {
+      noteFor(fileId, t(locale, "saveAsWriteFailed"));
+      return;
+    }
+    const ext =
+      file.format === "docx" ? "docx" : file.format === "pdf" ? "pdf" : "md";
+    const path = await pickSavePath(file.displayName, ext);
+    if (!path) {
+      return;
+    }
+    const existing = await findOpenSession(path);
+    if (existing === fileId) {
+      noteFor(fileId, t(locale, "saveAsSameFile"));
+      return;
+    }
+    if (existing) {
+      const other = useAppStore.getState().tabs.find((tab) => tab.fileId === existing);
+      const dirty =
+        other &&
+        (other.dirty || other.status === "conflict" || other.status === "error");
+      if (dirty && !window.confirm(t(locale, "saveAsDirtyConfirm"))) {
+        return;
+      }
+    }
+    try {
+      await writeBytesToPath(path, bytes);
+    } catch {
+      noteFor(fileId, t(locale, "saveAsWriteFailed"));
+      return;
+    }
+    if (existing) {
+      useAppStore.getState().closeTab(existing);
+      try {
+        await closeFileSession(existing);
+      } catch {
+        /* session may already be closed */
+      }
+    }
+    try {
+      const opened = await registerPaths([path]);
+      if (opened.length === 0) {
+        noteFor(fileId, t(locale, "saveAsOpenFailed"));
+        return;
+      }
+      addOpened(opened);
+    } catch {
+      noteFor(fileId, t(locale, "saveAsOpenFailed"));
+      return;
+    }
+    useAppStore.getState().closeTab(fileId);
+    try {
+      await closeFileSession(fileId);
+    } catch {
+      /* session may already be closed */
+    }
+    await refreshRecents();
+  }, [addOpened, locale, refreshRecents]);
 
   const onThemeChange = (mode: ThemeMode) => {
     setThemeMode(mode);
@@ -154,6 +437,26 @@ export function AppShell() {
   const onLocaleChange = (next: Locale) => {
     setLocale(next);
     saveLocale(next);
+  };
+
+  const toggleSidebar = () => {
+    const next = !sidebarVisible;
+    const value = next ? "open" : "closed";
+    setSidebarPref(value);
+    saveSidebarPref(value);
+    if (next) {
+      setNarrowHold(false);
+    }
+  };
+
+  const closeSettings = () => {
+    setSettingsOpen(false);
+    requestAnimationFrame(() => settingsButtonRef.current?.focus());
+  };
+
+  const closePalette = () => {
+    setPaletteOpen(false);
+    requestAnimationFrame(() => paletteRestoreRef.current?.focus());
   };
 
   const exportMarkdownFile = useCallback(
@@ -198,8 +501,25 @@ export function AppShell() {
     [activeFile?.displayName, openPaths],
   );
 
+  const showOutline = () => {
+    setSidebarPref("open");
+    saveSidebarPref("open");
+    setNarrowHold(false);
+    setPdfPanel("outline");
+  };
+
   const commandActions = useMemo((): CommandAction[] => {
     const actions: CommandAction[] = [
+      {
+        id: "new-md",
+        label: t(locale, "newMarkdown"),
+        run: () => void createMarkdown(),
+      },
+      {
+        id: "new-docx",
+        label: t(locale, "newDocx"),
+        run: () => void createDocx(),
+      },
       {
         id: "open",
         label: t(locale, "openFile"),
@@ -213,12 +533,36 @@ export function AppShell() {
       {
         id: "find",
         label: t(locale, "find"),
-        run: () => setSidebarPanel("find"),
+        run: () => setFindOpen(true),
       },
       {
         id: "outline",
-        label: t(locale, "outline"),
-        run: () => setSidebarPanel("outline"),
+        label: sidebarVisible
+          ? t(locale, "sidebarHide")
+          : t(locale, "sidebarShow"),
+        run: () => {
+          if (sidebarVisible) {
+            setSidebarPref("closed");
+            saveSidebarPref("closed");
+            return;
+          }
+          showOutline();
+        },
+      },
+      {
+        id: "theme-light",
+        label: t(locale, "themeLight"),
+        run: () => onThemeChange("light"),
+      },
+      {
+        id: "theme-dark",
+        label: t(locale, "themeDark"),
+        run: () => onThemeChange("dark"),
+      },
+      {
+        id: "theme-system",
+        label: t(locale, "themeSystem"),
+        run: () => onThemeChange("system"),
       },
       {
         id: "settings",
@@ -251,231 +595,345 @@ export function AppShell() {
       actions.push({
         id: "thumbnails",
         label: t(locale, "pdfThumbnails"),
-        run: () => setSidebarPanel("thumbnails"),
+        run: () => {
+          showOutline();
+          setPdfPanel("thumbnails");
+        },
       });
     }
+    if (import.meta.env.DEV) {
+      actions.push({
+        id: "diagnostics",
+        label: t(locale, "fileServiceCommand"),
+        run: () => setDiagnosticsOpen(true),
+      });
+    }
+    for (const entry of recents
+      .filter((item) => formatFromPath(item.path) !== "unknown")
+      .slice(0, 8)) {
+      actions.push({
+        id: `recent:${entry.path}`,
+        label: entry.displayName,
+        run: () => void openPaths([entry.path]),
+      });
+    }
+    actions.push(
+      {
+        id: "soon-ai",
+        label: t(locale, "comingSoonAi"),
+        disabled: true,
+        run: () => {},
+      },
+      {
+        id: "soon-pdf-pages",
+        label: t(locale, "comingSoonPdfPages"),
+        disabled: true,
+        run: () => {},
+      },
+      {
+        id: "soon-shortcuts",
+        label: t(locale, "comingSoonShortcuts"),
+        disabled: true,
+        run: () => {},
+      },
+    );
     return actions;
   }, [
     activeFile?.format,
+    createDocx,
+    createMarkdown,
     exportMarkdownFile,
     focusMode,
     locale,
-    setFocusMode,
+    openPaths,
     openPicker,
-    setSidebarPanel,
+    recents,
+    setFindOpen,
+    setFocusMode,
+    sidebarVisible,
   ]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === "w" && activeFileId) {
-        e.preventDefault();
-        void handleCloseTabRef.current(activeFileId);
+    const onKey = (event: KeyboardEvent) => {
+      const mod = event.metaKey || event.ctrlKey;
+      if (!mod && event.key === "Escape" && useAppStore.getState().findOpen) {
+        event.preventDefault();
+        event.stopPropagation();
+        setFindOpen(false);
+        setFindQuery("");
+        return;
       }
-      if (mod && e.key.toLowerCase() === "f") {
-        e.preventDefault();
-        setSidebarPanel("find");
+      if (!mod) {
+        return;
       }
-      if (mod && e.key.toLowerCase() === "o") {
-        e.preventDefault();
-        void openPicker();
-      }
-      if (mod && e.key.toLowerCase() === "s") {
-        e.preventDefault();
-        void saveHandlerRef.current?.();
-      }
-      if (mod && e.shiftKey && e.key.toLowerCase() === "p") {
-        e.preventDefault();
+      const key = event.key.toLowerCase();
+      if (event.shiftKey && key === "p") {
+        event.preventDefault();
+        event.stopPropagation();
+        paletteRestoreRef.current = document.activeElement as HTMLElement | null;
         setPaletteOpen(true);
+        return;
+      }
+      if (event.shiftKey && key === "n") {
+        event.preventDefault();
+        event.stopPropagation();
+        void createDocx();
+        return;
+      }
+      if (event.shiftKey && key === "f") {
+        event.preventDefault();
+        event.stopPropagation();
+        setFocusMode(!useAppStore.getState().focusMode);
+        return;
+      }
+      if (event.shiftKey) {
+        return;
+      }
+      if (key === "n") {
+        event.preventDefault();
+        event.stopPropagation();
+        void createMarkdown();
+      } else if (key === "o") {
+        event.preventDefault();
+        event.stopPropagation();
+        void openPicker();
+      } else if (key === "s") {
+        event.preventDefault();
+        event.stopPropagation();
+        void saveHandlerRef.current?.();
+      } else if (key === "w" && useAppStore.getState().activeFileId) {
+        event.preventDefault();
+        event.stopPropagation();
+        const id = useAppStore.getState().activeFileId;
+        if (id) {
+          void handleCloseTabRef.current(id);
+        }
+      } else if (key === "f") {
+        event.preventDefault();
+        event.stopPropagation();
+        setFindOpen(true);
+        const format = useAppStore
+          .getState()
+          .files.find((file) => file.fileId === useAppStore.getState().activeFileId)
+          ?.format;
+        if (format === "docx" || format === "pdf") {
+          requestAnimationFrame(() => findInputRef.current?.focus());
+        }
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [activeFileId, openPicker, setSidebarPanel]);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [createDocx, createMarkdown, openPicker, setFindOpen, setFindQuery, setFocusMode]);
 
-  const showPdfThumbnails =
-    activeFile?.format === "pdf" && sidebarPanel === "thumbnails";
+  const showBanner =
+    activeTab != null &&
+    (activeTab.status === "conflict" || activeTab.status === "error") &&
+    !activeTab.bannerCollapsed;
+
+  const findUnsupported = activeFile?.format === "markdown" || activeFile == null;
+
+  useEffect(() => {
+    if (!findOpen || findUnsupported) {
+      return;
+    }
+    const frame = requestAnimationFrame(() => findInputRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [findOpen, findUnsupported]);
 
   return (
-    <div
-      className={
-        focusMode ? "app-shell app-shell--focus" : "app-shell"
-      }
-    >
-      <header className="app-header">
-        <span className="app-brand">{t(locale, "appName")}</span>
-        <div className="tab-bar" role="tablist">
-          {tabs.map((tab) => {
-            const file = files.find((f) => f.fileId === tab.fileId);
-            if (!file) {
-              return null;
+    <div className={focusMode ? "app-shell app-shell--focus" : "app-shell"}>
+      {files.length === 0 ? (
+        <StartPage
+          locale={locale}
+          modKey={modKey}
+          recents={recents}
+          notice={notice}
+          settingsRef={settingsButtonRef}
+          onOpen={() => void openPicker()}
+          onNewMarkdown={() => void createMarkdown()}
+          onNewDocx={() => void createDocx()}
+          onOpenRecent={(path) => void openPaths([path])}
+          onForget={(path) => {
+            void forgetRecent(path).then(() => refreshRecents());
+          }}
+          onSettings={() => setSettingsOpen(true)}
+        />
+      ) : !focusMode ? (
+        <TabBar
+          locale={locale}
+          files={files}
+          tabs={tabs}
+          activeFileId={activeFileId}
+          sidebarOpen={sidebarVisible}
+          onToggleSidebar={toggleSidebar}
+          onActivate={setActive}
+          onClose={(fileId) => void handleCloseTabRef.current(fileId)}
+          onExpandStatus={expandBanner}
+          plusRef={plusButtonRef}
+          plusOpen={plusOpen}
+          onTogglePlus={() => setPlusOpen((open) => !open)}
+          onClosePlus={closePlus}
+          menu={
+            <PlusMenu
+              locale={locale}
+              open={plusOpen}
+              recents={recents}
+              onClose={closePlus}
+              onNewMarkdown={() => {
+                closePlus();
+                void createMarkdown();
+              }}
+              onNewDocx={() => {
+                closePlus();
+                void createDocx();
+              }}
+              onOpen={() => {
+                closePlus();
+                void openPicker();
+              }}
+              onOpenRecent={(path) => {
+                closePlus();
+                void openPaths([path]);
+              }}
+              onForget={(path) => {
+                void forgetRecent(path).then(() => refreshRecents());
+              }}
+            />
+          }
+          focusRef={focusButtonRef}
+          onFocusMode={() => setFocusMode(true)}
+          settingsRef={settingsButtonRef}
+          onSettings={() => setSettingsOpen(true)}
+        />
+      ) : null}
+      {files.length > 0 ? (
+      <div className="shell-body">
+        {sidebarVisible && activeFile ? (
+          <DocumentSidebar
+            locale={locale}
+            format={activeFile.format}
+            panel={activeFile.format === "pdf" ? pdfPanel : "outline"}
+            onPanel={setPdfPanel}
+            items={outlineItems}
+            onItemClick={(item) => outlineNavigate?.(item)}
+            thumbSlotRef={setThumbHost}
+          />
+        ) : null}
+        <main className="shell-main">
+          {showBanner && activeFileId && activeTab ? (
+            <StatusBanner
+              locale={locale}
+              kind={activeTab.status === "conflict" ? "conflict" : "failed"}
+              note={bannerNotes[activeFileId] || null}
+              onReload={() => void reloadActive()}
+              onSaveAs={() => void saveAsActive()}
+              onKeep={() => collapseBanner(activeFileId)}
+              onRetry={() => void saveHandlerRef.current?.()}
+            />
+          ) : null}
+          <div
+            className={
+              activeFile?.format === "pdf"
+                ? "shell-doc is-pdf-view"
+                : activeFile?.format === "markdown"
+                  ? "shell-doc is-markdown-view"
+                  : "shell-doc"
             }
-            return (
-              <button
-                key={tab.fileId}
-                type="button"
-                role="tab"
-                aria-selected={tab.fileId === activeFileId}
-                className={
-                  tab.fileId === activeFileId ? "tab active" : "tab"
-                }
-                onClick={() => setActive(tab.fileId)}
-              >
-                {file.displayName}
-                {tab.dirty ? (
-                  <span className="dirty-dot" title={t(locale, "dirty")} />
-                ) : null}
-                <span
-                  className="tab-close"
-                  role="button"
-                  tabIndex={0}
-                  aria-label={t(locale, "closeTab")}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void handleCloseTabRef.current(tab.fileId);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.stopPropagation();
-                      void handleCloseTabRef.current(tab.fileId);
-                    }
-                  }}
-                >
-                  ×
-                </span>
-              </button>
-            );
-          })}
-        </div>
-        <div className="header-actions">
-          <button type="button" onClick={() => void openPicker()}>
-            {t(locale, "openFile")}
-          </button>
-          <button type="button" onClick={() => setSettingsOpen(true)}>
-            {t(locale, "settings")}
-          </button>
-          <button type="button" onClick={() => setPaletteOpen(true)}>
-            {t(locale, "commandPalette")}
-          </button>
-        </div>
-      </header>
-      <div className="app-body">
-        {!focusMode ? (
-          <aside className="sidebar">
-            <nav className="sidebar-nav">
-              <button
-                type="button"
-                className={sidebarPanel === "recents" ? "active" : ""}
-                onClick={() => setSidebarPanel("recents")}
-              >
-                {t(locale, "openRecent")}
-              </button>
-              <button
-                type="button"
-                className={sidebarPanel === "outline" ? "active" : ""}
-                onClick={() => setSidebarPanel("outline")}
-              >
-                {t(locale, "outline")}
-              </button>
-              <button
-                type="button"
-                className={sidebarPanel === "find" ? "active" : ""}
-                onClick={() => setSidebarPanel("find")}
-              >
-                {t(locale, "find")}
-              </button>
-              {activeFile?.format === "pdf" ? (
-                <button
-                  type="button"
-                  className={sidebarPanel === "thumbnails" ? "active" : ""}
-                  onClick={() => setSidebarPanel("thumbnails")}
-                >
-                  {t(locale, "pdfThumbnails")}
-                </button>
-              ) : null}
-            </nav>
-            {sidebarPanel === "recents" ? (
-              <ul className="file-list">
-                {recents.map((r) => (
-                  <li key={r.path}>
-                    <button
-                      type="button"
-                      onClick={() => void openPaths([r.path])}
-                    >
-                      {r.displayName}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            {sidebarPanel === "outline" ? (
-              <OutlinePanel
+          >
+            {findOpen ? (
+              <FindBar
                 locale={locale}
-                items={outlineItems}
-                onItemClick={(item) => outlineNavigate?.(item)}
+                unsupported={findUnsupported}
+                query={findQuery}
+                count={findUnsupported ? null : findCount}
+                inputRef={findInputRef}
+                onQuery={setFindQuery}
+                onClose={() => {
+                  setFindOpen(false);
+                  setFindQuery("");
+                }}
+                onNext={() => findControllerRef.current?.next()}
+                onPrevious={() => findControllerRef.current?.previous()}
               />
             ) : null}
-            {sidebarPanel === "find" ? (
-              <FindPanel locale={locale} />
-            ) : null}
-            {sidebarPanel === "thumbnails" && activeFile?.format === "pdf" ? (
-              <p className="muted sidebar-hint">{t(locale, "pdfThumbnails")}</p>
-            ) : null}
-            {import.meta.env.DEV ? <FileServicePanel locale={locale} /> : null}
-          </aside>
-        ) : null}
-        <main className="main">
-          {files.length === 0 ? (
-            <p className="empty-state">{t(locale, "noDocument")}</p>
-          ) : (
-            files.map((file) => {
-              const isActive = file.fileId === activeFileId;
-              const keepAlive =
-                file.format === "markdown" ? true : isActive;
-              if (!keepAlive) {
-                return null;
-              }
-              return (
-                <div
-                  key={file.fileId}
-                  className="engine-host-pane"
-                  hidden={!isActive}
-                >
-                  <EngineHost
-                    file={file}
-                    isActive={isActive}
-                    locale={locale}
-                    findQuery={findQuery}
-                    onOutlineChange={
-                      isActive ? setOutlineItems : () => {}
-                    }
-                    onRegisterOutlineNavigator={
-                      isActive ? setOutlineNavigate : undefined
-                    }
-                    onRegisterSaveHandler={(handler) => {
-                      if (isActive) {
-                        saveHandlerRef.current = handler;
+            {files.length === 0 ? (
+              <p className="empty-state">{notice ?? t(locale, "noDocument")}</p>
+            ) : (
+              files.map((file) => {
+                const isActive = file.fileId === activeFileId;
+                const tab = tabs.find((item) => item.fileId === file.fileId);
+                const retain =
+                  file.format === "markdown" ||
+                  isActive ||
+                  Boolean(
+                    tab &&
+                      (tab.dirty ||
+                        tab.status === "conflict" ||
+                        tab.status === "error" ||
+                        tab.status === "saving"),
+                  );
+                if (!retain) {
+                  return null;
+                }
+                return (
+                  <div
+                    key={file.fileId}
+                    className="engine-host-pane"
+                    hidden={!isActive}
+                  >
+                    <EngineHost
+                      file={file}
+                      isActive={isActive}
+                      locale={locale}
+                      reloadNonce={
+                        isActive
+                          ? reloadNonce
+                          : (useAppStore.getState().reloadNonce[file.fileId] ?? 0)
                       }
-                    }}
-                    onRegisterMarkdownExport={(getter) => {
-                      if (isActive) {
-                        markdownExportRef.current = getter;
+                      findQuery={findQuery}
+                      onOutlineChange={isActive ? reportOutline : undefined}
+                      onRegisterOutlineNavigator={
+                        isActive ? setOutlineNavigate : undefined
                       }
-                    }}
-                    showPdfThumbnails={
-                      isActive && showPdfThumbnails
-                    }
-                    onPdfExportCopy={
-                      isActive ? handlePdfExportCopy : undefined
-                    }
-                  />
-                </div>
-              );
-            })
-          )}
+                      onRegisterSaveHandler={(handler) => {
+                        if (isActive) {
+                          saveHandlerRef.current = handler;
+                        }
+                      }}
+                      onRegisterMarkdownExport={(getter) => {
+                        if (isActive) {
+                          markdownExportRef.current = getter;
+                        }
+                      }}
+                      onRegisterBytesGetter={(getter) => {
+                        if (isActive) {
+                          bytesGetterRef.current = getter;
+                        }
+                      }}
+                      onRegisterFind={isActive ? registerFind : undefined}
+                      onFindCount={isActive ? reportFindCount : undefined}
+                      showPdfThumbnails={
+                        isActive &&
+                        file.format === "pdf" &&
+                        pdfPanel === "thumbnails" &&
+                        sidebarVisible
+                      }
+                      thumbHost={isActive ? thumbHost : null}
+                      onPdfExportCopy={isActive ? handlePdfExportCopy : undefined}
+                    />
+                  </div>
+                );
+              })
+            )}
+            {files.length > 0 && notice ? (
+              <p className="error shell-notice">{notice}</p>
+            ) : null}
+          </div>
         </main>
       </div>
-      {focusMode ? (
+      ) : null}
+      {dragOver ? <DropOverlay locale={locale} /> : null}
+      {focusMode && files.length > 0 ? (
         <button
           type="button"
           className="focus-exit-fab"
@@ -490,15 +948,31 @@ export function AppShell() {
         themeMode={themeMode}
         onThemeChange={onThemeChange}
         onLocaleChange={onLocaleChange}
-        onClose={() => setSettingsOpen(false)}
+        onClose={closeSettings}
         modKey={modKey}
       />
       <CommandPalette
         locale={locale}
         open={paletteOpen}
         actions={commandActions}
-        onClose={() => setPaletteOpen(false)}
+        onClose={closePalette}
       />
+      {diagnosticsOpen ? (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onClick={() => setDiagnosticsOpen(false)}
+        >
+          <div
+            className="modal"
+            role="dialog"
+            aria-label={t(locale, "fileServiceCommand")}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <FileServicePanel locale={locale} />
+          </div>
+        </div>
+      ) : null}
       {recoveryItems ? (
         <RecoveryModal
           locale={locale}
@@ -506,21 +980,6 @@ export function AppShell() {
           onDone={() => setRecoveryItems(null)}
         />
       ) : null}
-    </div>
-  );
-}
-
-function FindPanel({ locale }: { locale: Locale }) {
-  const findQuery = useAppStore((s) => s.findQuery);
-  const setFindQuery = useAppStore((s) => s.setFindQuery);
-  return (
-    <div className="find-panel">
-      <input
-        type="search"
-        value={findQuery}
-        placeholder={t(locale, "find")}
-        onChange={(e) => setFindQuery(e.target.value)}
-      />
     </div>
   );
 }

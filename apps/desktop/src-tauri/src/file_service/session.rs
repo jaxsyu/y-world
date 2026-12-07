@@ -37,6 +37,8 @@ impl DocumentFormat {
 pub struct OpenedFileDto {
     pub file_id: String,
     pub display_name: String,
+    /// Last path component of the parent directory. Display only.
+    pub parent_name: String,
     pub format: DocumentFormat,
     pub size_bytes: u64,
     pub fingerprint: FileFingerprint,
@@ -67,9 +69,17 @@ pub enum SessionError {
     Io(#[from] std::io::Error),
 }
 
+fn parent_display_name(path: &std::path::Path) -> String {
+    path.parent()
+        .and_then(|parent| parent.file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
 struct FileSession {
     path: PathBuf,
     display_name: String,
+    parent_name: String,
     format: DocumentFormat,
     last_known_fingerprint: FileFingerprint,
     edit_generation: u64,
@@ -108,6 +118,7 @@ impl FileSessionStore {
                     return Ok(OpenedFileDto {
                         file_id: file_id.clone(),
                         display_name: session.display_name.clone(),
+                        parent_name: session.parent_name.clone(),
                         format: session.format,
                         size_bytes: session.last_known_fingerprint.size_bytes,
                         fingerprint: session.last_known_fingerprint.clone(),
@@ -123,10 +134,12 @@ impl FileSessionStore {
             .unwrap_or("document")
             .to_string();
         let format = DocumentFormat::from_path(&path);
+        let parent_name = parent_display_name(&path);
         let file_id = Uuid::new_v4().to_string();
         let dto = OpenedFileDto {
             file_id: file_id.clone(),
             display_name: display_name.clone(),
+            parent_name: parent_name.clone(),
             format,
             size_bytes: fingerprint.size_bytes,
             fingerprint: fingerprint.clone(),
@@ -136,6 +149,7 @@ impl FileSessionStore {
             FileSession {
                 path,
                 display_name,
+                parent_name,
                 format,
                 last_known_fingerprint: fingerprint,
                 edit_generation: 0,
@@ -159,6 +173,7 @@ impl FileSessionStore {
         Ok(OpenedFileDto {
             file_id: file_id.to_string(),
             display_name: session.display_name.clone(),
+            parent_name: session.parent_name.clone(),
             format: session.format,
             size_bytes: session.last_known_fingerprint.size_bytes,
             fingerprint: session.last_known_fingerprint.clone(),
@@ -231,6 +246,29 @@ impl FileSessionStore {
         Ok(session.edit_generation)
     }
 
+    pub fn find_id_for_path(&self, path: &std::path::Path) -> Option<String> {
+        let key = Self::canonical_key(path);
+        let sessions = self.sessions.lock().unwrap();
+        sessions.iter().find_map(|(file_id, session)| {
+            if Self::canonical_key(&session.path) == key {
+                Some(file_id.clone())
+            } else {
+                None
+            }
+        })
+    }
+
+    /// Point the session baseline at the bytes currently on disk. Does not write.
+    pub fn adopt_disk_baseline(&self, file_id: &str) -> Result<(), SessionError> {
+        let mut sessions = self.sessions.lock().unwrap();
+        let session = sessions.get_mut(file_id).ok_or(SessionError::NotFound)?;
+        let fingerprint = fingerprint_file(&session.path)?;
+        session.last_known_fingerprint = fingerprint;
+        session.edit_generation = 0;
+        session.save_generation = 0;
+        Ok(())
+    }
+
     pub fn path_for_session(&self, file_id: &str) -> Result<PathBuf, SessionError> {
         let sessions = self.sessions.lock().unwrap();
         let session = sessions.get(file_id).ok_or(SessionError::NotFound)?;
@@ -279,5 +317,45 @@ mod tests {
             .unwrap();
         assert!(!result.ok);
         assert_eq!(result.error, Some(SaveErrorKind::Conflict));
+    }
+
+    #[test]
+    fn doc_extension_is_unknown() {
+        assert_eq!(
+            DocumentFormat::from_path(std::path::Path::new("old.doc")),
+            DocumentFormat::Unknown
+        );
+        assert_eq!(
+            DocumentFormat::from_path(std::path::Path::new("notes.md")),
+            DocumentFormat::Markdown
+        );
+    }
+
+    #[test]
+    fn parent_name_is_display_only() {
+        let dir = TempDir::new().unwrap();
+        let folder = dir.path().join("Work");
+        std::fs::create_dir(&folder).unwrap();
+        let file_path = folder.join("a.md");
+        std::fs::write(&file_path, b"hi").unwrap();
+        let store = FileSessionStore::new(dir.path().join("backups"));
+        let opened = store.open_path(file_path).unwrap();
+        assert_eq!(opened.parent_name, "Work");
+    }
+
+    #[test]
+    fn adopt_disk_baseline_then_save_uses_new_fingerprint() {
+        let dir = TempDir::new().unwrap();
+        let file_path = dir.path().join("test.md");
+        std::fs::write(&file_path, b"original").unwrap();
+        let store = FileSessionStore::new(dir.path().join("backups"));
+        let opened = store.open_path(file_path.clone()).unwrap();
+        std::fs::write(&file_path, b"tampered").unwrap();
+        store.adopt_disk_baseline(&opened.file_id).unwrap();
+        let result = store
+            .save(&opened.file_id, b"ours".to_vec(), 0)
+            .unwrap();
+        assert!(result.ok);
+        assert_eq!(std::fs::read(&file_path).unwrap(), b"ours");
     }
 }

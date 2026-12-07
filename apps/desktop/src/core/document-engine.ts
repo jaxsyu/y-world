@@ -39,6 +39,7 @@ export interface SaveResult {
 export interface OpenedFile {
   fileId: string;
   displayName: string;
+  parentName: string;
   format: "markdown" | "docx" | "pdf" | "unknown";
   sizeBytes: number;
 }

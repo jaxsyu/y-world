@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::Mutex;
 
@@ -6,7 +6,7 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::file_service::atomic_write;
-use crate::file_service::{FileSessionStore, OpenedFileDto, SaveResultDto};
+use crate::file_service::{DocumentFormat, FileSessionStore, OpenedFileDto, SaveResultDto};
 use crate::recents::{RecentEntryDto, RecentsStore};
 use crate::recovery::{RecoveryListing, RecoveryStore};
 
@@ -42,6 +42,9 @@ fn register_paths_impl(
     for p in paths {
         let path = PathBuf::from(&p);
         if !path.is_file() {
+            continue;
+        }
+        if DocumentFormat::from_path(&path) == DocumentFormat::Unknown {
             continue;
         }
         sessions
@@ -186,6 +189,32 @@ pub fn list_recents(state: State<'_, AppState>) -> Result<Vec<RecentEntryDto>, S
 pub fn take_pending_open_paths(state: State<'_, AppState>) -> Result<Vec<String>, String> {
     let mut guard = state.pending_open_paths.lock().unwrap();
     Ok(std::mem::take(&mut *guard))
+}
+
+#[tauri::command]
+pub fn forget_recent(state: State<'_, AppState>, path: String) -> Result<(), String> {
+    state
+        .recents
+        .forget(Path::new(&path))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn find_open_session(state: State<'_, AppState>, path: String) -> Option<String> {
+    state.sessions.find_id_for_path(Path::new(&path))
+}
+
+#[tauri::command]
+pub fn adopt_disk_baseline(state: State<'_, AppState>, file_id: String) -> Result<(), String> {
+    state
+        .sessions
+        .adopt_disk_baseline(&file_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn blank_docx_template() -> Vec<u8> {
+    include_bytes!("../../../../../docs/template.docx").to_vec()
 }
 
 #[tauri::command]

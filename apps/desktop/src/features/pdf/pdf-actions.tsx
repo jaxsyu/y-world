@@ -1,12 +1,17 @@
 import { useDocuments, useActiveDocumentId } from "@embedpdf/react/runtime";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 interface PdfExportCopyButtonProps {
   label: string;
   onBytes: (bytes: Uint8Array) => void | Promise<void>;
+  icon?: ReactNode;
 }
 
-export function PdfExportCopyButton({ label, onBytes }: PdfExportCopyButtonProps) {
+export function PdfExportCopyButton({
+  label,
+  onBytes,
+  icon,
+}: PdfExportCopyButtonProps) {
   const activeId = useActiveDocumentId();
   const documents = useDocuments();
   const [busy, setBusy] = useState(false);
@@ -14,6 +19,9 @@ export function PdfExportCopyButton({ label, onBytes }: PdfExportCopyButtonProps
   return (
     <button
       type="button"
+      className={icon ? "pdf-tool" : undefined}
+      aria-label={label}
+      title={label}
       disabled={!activeId || busy}
       onClick={() =>
         void (async () => {
@@ -32,7 +40,7 @@ export function PdfExportCopyButton({ label, onBytes }: PdfExportCopyButtonProps
         })()
       }
     >
-      {busy ? "…" : label}
+      {busy ? "…" : icon ?? label}
     </button>
   );
 }
@@ -41,14 +49,23 @@ export function PdfPrintButton({
   label,
   disabled,
   onPrint,
+  icon,
 }: {
   label: string;
   disabled?: boolean;
   onPrint: () => void;
+  icon?: ReactNode;
 }) {
   return (
-    <button type="button" disabled={disabled} onClick={onPrint}>
-      {label}
+    <button
+      type="button"
+      className={icon ? "pdf-tool" : undefined}
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onPrint}
+    >
+      {icon ?? label}
     </button>
   );
 }

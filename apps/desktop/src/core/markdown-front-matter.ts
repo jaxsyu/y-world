@@ -31,12 +31,17 @@ export function joinFrontMatter(
 export function markdownOutlineFromBody(body: string): {
   title: string;
   level: number;
+  target: string;
 }[] {
-  const items: { title: string; level: number }[] = [];
+  const items: { title: string; level: number; target: string }[] = [];
   for (const line of body.split("\n")) {
     const match = /^(#{1,6})\s+(.+)$/.exec(line.trim());
     if (match) {
-      items.push({ level: match[1].length, title: match[2].trim() });
+      items.push({
+        level: match[1].length,
+        title: match[2].trim(),
+        target: String(items.length),
+      });
     }
   }
   return items;

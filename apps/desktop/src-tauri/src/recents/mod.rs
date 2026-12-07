@@ -72,7 +72,23 @@ impl RecentsStore {
         entries.truncate(MAX_RECENTS);
 
         let file = RecentsFile { entries };
-        let json = serde_json::to_vec_pretty(&file)?;
+        self.write_entries(&file)
+    }
+
+    /// Remove one normalized path from the list. Does not touch the file on disk.
+    pub fn forget(&self, file_path: &Path) -> Result<(), std::io::Error> {
+        let canonical = file_path
+            .canonicalize()
+            .unwrap_or_else(|_| file_path.to_path_buf());
+        let path_str = canonical.to_string_lossy().into_owned();
+        let raw = file_path.to_string_lossy().into_owned();
+        let mut entries = self.list().unwrap_or_default();
+        entries.retain(|entry| entry.path != path_str && entry.path != raw);
+        self.write_entries(&RecentsFile { entries })
+    }
+
+    fn write_entries(&self, file: &RecentsFile) -> Result<(), std::io::Error> {
+        let json = serde_json::to_vec_pretty(file)?;
         fs::write(&self.path, json)
     }
 }
@@ -93,5 +109,22 @@ mod tests {
         let list = store.list().unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].display_name, "a.md");
+    }
+
+    #[test]
+    fn forget_removes_list_entry_and_keeps_file() {
+        let dir = TempDir::new().unwrap();
+        let keep = dir.path().join("keep.md");
+        let removed = dir.path().join("drop.md");
+        fs::write(&keep, b"keep").unwrap();
+        fs::write(&removed, b"drop").unwrap();
+        let store = RecentsStore::new(dir.path().join("data"));
+        store.add(&keep).unwrap();
+        store.add(&removed).unwrap();
+        store.forget(&removed).unwrap();
+        let list = store.list().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].display_name, "keep.md");
+        assert_eq!(fs::read(&removed).unwrap(), b"drop");
     }
 }

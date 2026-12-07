@@ -99,6 +99,23 @@ export async function listRecents(): Promise<RecentEntryDto[]> {
   return tauriInvoke<RecentEntryDto[]>("list_recents");
 }
 
+export async function forgetRecent(path: string): Promise<void> {
+  await tauriInvoke("forget_recent", { path });
+}
+
+export async function findOpenSession(path: string): Promise<string | null> {
+  return tauriInvoke<string | null>("find_open_session", { path });
+}
+
+export async function adoptDiskBaseline(fileId: string): Promise<void> {
+  await tauriInvoke("adopt_disk_baseline", { fileId });
+}
+
+export async function blankDocxTemplate(): Promise<Uint8Array> {
+  const bytes = await tauriInvoke<number[]>("blank_docx_template");
+  return Uint8Array.from(bytes);
+}
+
 export async function takePendingOpenPaths(): Promise<string[]> {
   return tauriInvoke<string[]>("take_pending_open_paths");
 }

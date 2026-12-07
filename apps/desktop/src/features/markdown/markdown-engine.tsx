@@ -3,23 +3,48 @@ import "@milkdown/crepe/theme/common/style.css";
 import "@milkdown/crepe/theme/frame.css";
 import { markdown as markdownLang } from "@codemirror/lang-markdown";
 import { syntaxHighlighting, defaultHighlightStyle } from "@codemirror/language";
-import { EditorState } from "@codemirror/state";
+import { EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { useEffect, useRef, useState } from "react";
-import type { OpenedFile } from "@/core/document-engine";
+import type { Locale } from "@/app/i18n";
+import { t } from "@/app/i18n";
+import type { OpenedFile, OutlineItem } from "@/core/document-engine";
 
 interface MarkdownSpikeProps {
   file: OpenedFile;
+  locale: Locale;
   initialBody: string;
   onChange: (markdown: string) => void;
+  onRegisterOutlineNavigator?: (
+    handler: ((item: OutlineItem) => void) | null,
+  ) => void;
+}
+
+const HEADING_LINE = /^(#{1,6})\s+(.+)$/;
+
+function headingOffset(text: string, index: number): number | null {
+  let seen = 0;
+  let pos = 0;
+  for (const line of text.split("\n")) {
+    if (HEADING_LINE.test(line.trim())) {
+      if (seen === index) {
+        return pos;
+      }
+      seen += 1;
+    }
+    pos += line.length + 1;
+  }
+  return null;
 }
 
 type EditorMode = "wysiwyg" | "source";
 
 export function MarkdownSpike({
   file,
+  locale,
   initialBody,
   onChange,
+  onRegisterOutlineNavigator,
 }: MarkdownSpikeProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const crepeRef = useRef<Crepe | null>(null);
@@ -28,9 +53,47 @@ export function MarkdownSpike({
   const fileIdRef = useRef(file.fileId);
   const onChangeRef = useRef(onChange);
   const [mode, setMode] = useState<EditorMode>("wysiwyg");
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
 
   fileIdRef.current = file.fileId;
   onChangeRef.current = onChange;
+
+  useEffect(() => {
+    if (!onRegisterOutlineNavigator) {
+      return;
+    }
+    onRegisterOutlineNavigator((item) => {
+      const index = Number(item.target);
+      if (!Number.isInteger(index) || index < 0) {
+        return;
+      }
+      if (modeRef.current === "source" && sourceViewRef.current) {
+        const view = sourceViewRef.current;
+        const offset = headingOffset(view.state.doc.toString(), index);
+        if (offset == null) {
+          return;
+        }
+        view.dispatch({
+          selection: EditorSelection.cursor(offset),
+          scrollIntoView: true,
+        });
+        const coords = view.coordsAtPos(offset);
+        const scroller = sourceHostRef.current?.closest(".markdown-spike");
+        if (coords && scroller instanceof HTMLElement) {
+          const top =
+            coords.top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+          scroller.scrollTo({ top: Math.max(0, top - 24) });
+        }
+        return;
+      }
+      const heading = hostRef.current?.querySelectorAll(
+        "h1, h2, h3, h4, h5, h6",
+      )[index];
+      heading?.scrollIntoView({ block: "start" });
+    });
+    return () => onRegisterOutlineNavigator(null);
+  }, [onRegisterOutlineNavigator]);
 
   useEffect(() => {
     if (mode !== "wysiwyg" || !hostRef.current) {
@@ -116,14 +179,29 @@ export function MarkdownSpike({
 
   return (
     <div className="markdown-spike" data-file-id={file.fileId}>
-      <div className="toolbar">
-        <button type="button" onClick={() => void switchMode("wysiwyg")}>
-          所见即所得
+      <div
+        className="shell-segment markdown-mode"
+        role="radiogroup"
+        aria-label={t(locale, "markdownWysiwyg")}
+      >
+        <button
+          type="button"
+          role="radio"
+          aria-checked={mode === "wysiwyg"}
+          className={mode === "wysiwyg" ? "is-selected" : ""}
+          onClick={() => void switchMode("wysiwyg")}
+        >
+          {t(locale, "markdownWysiwyg")}
         </button>
-        <button type="button" onClick={() => void switchMode("source")}>
-          源码（CM6）
+        <button
+          type="button"
+          role="radio"
+          aria-checked={mode === "source"}
+          className={mode === "source" ? "is-selected" : ""}
+          onClick={() => void switchMode("source")}
+        >
+          {t(locale, "markdownSource")}
         </button>
-        <span className="muted">表格 / 任务 / 公式 / 图片（Crepe 默认）</span>
       </div>
       {mode === "wysiwyg" ? (
         <div ref={hostRef} className="crepe-host" />
