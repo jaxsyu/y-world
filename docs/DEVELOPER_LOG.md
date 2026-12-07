@@ -13,7 +13,7 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 - [x] Export / save-as IPC + Settings + command palette + focus mode
 - [x] PDF thumbnails strip, print, export copy
 - [x] `RELEASE_macOS.md`, `M2_SIGNOFF.md`, `PDF_PAGE_OPS.md` scaffold
-- [ ] Word DOCX regression sign-off (DOCX_REGRESSION table；**D2 中文/下划线填空未过**)
+- [ ] **人工验收** — [M2_SIGNOFF.md](./M2_SIGNOFF.md) 表：D2 中文渲染、D3–D7 Word 编辑、D8/D10、PDF 批注外链
 - [ ] Apple signing / notarization + Tauri updater (see RELEASE_macOS.md)
 
 ### M1 — internal Alpha (macOS-first)
@@ -38,11 +38,11 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ## 2026-12-07 — DOCX 中文版式（沉淀）
 
-**文档：** [DOCX_CJK_LAYOUT.md](./DOCX_CJK_LAYOUT.md) — 已做 patch、Open 问题（**下划线填空 + `jc=both`**）、本地验收 fixture 不入库。
+**文档：** [DOCX_CJK_LAYOUT.md](./DOCX_CJK_LAYOUT.md) — **通用**打开时 patch（非单文件写死）；原盘不动，保存才可能写回。
 
-**已缓解：** `contained` 关闭；Noto + `fonts.map/preload`；`docx-eastasia-theme-patch`（WPS 主题槽位、标题左对齐、章节号 `五.`→`五．`+NBSP）；`docx-superdoc-layout.css`。
+**已缓解：** 字体/主题槽位/标题左对齐/章节号；`freezeUnderlinedFillBlanks`；`rightAlignSpacePaddedLines`、`dropEmptyHeadingParagraphs`、`extendOverflowPunctuationMargin`（分页「年 月 日」）；单测 +12。
 
-**仍 Open（D2）：** 承诺书中「内容为：____」类 **下划线空 run** 在两端对齐下字距仍异常 — SuperDoc justify，待引擎或后续 OOXML 策略；M2 验收未结束。
+**待你验收：** D2（承诺书 2 页、填空、自选模板）及 DOCX_REGRESSION D3–D7 — 见 M2_SIGNOFF 人工表。M2 未关闭。
 
 **本地 fixture：** `暑期实习…docx`、`自选项目模板-240603.docx` 在 `.gitignore`，单测/e2e 缺文件则 skip。
 

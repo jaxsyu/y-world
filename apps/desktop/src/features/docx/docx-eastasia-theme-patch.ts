@@ -192,6 +192,160 @@ export function patchCjkSectionLayoutXml(xml: string): string {
   return out;
 }
 
+/** Underlined runs of at least this many spaces are form blanks, not word spacing. */
+const FILL_BLANK_MIN_SPACES = 8;
+
+/**
+ * SuperDoc 2.38 distributes `w:jc=both` slack across ordinary spaces, so a long
+ * underlined `xml:space="preserve"` blank grows far past Word/WPS. NBSP is not a
+ * justification opportunity in that engine path, so the underline stays near the
+ * natural width of those spaces. Short underlined spaces (word gaps) are left alone.
+ */
+export function freezeUnderlinedFillBlanks(xml: string): string {
+  return xml.replace(/<w:r\b[\s\S]*?<\/w:r>/g, (run) => {
+    if (!/<w:u\b/.test(run)) {
+      return run;
+    }
+    return run.replace(
+      /<w:t(\s[^>]*)>([^<]*)<\/w:t>/g,
+      (whole, attrs: string, text: string) => {
+        const spaces = text.match(/ /g)?.length ?? 0;
+        if (spaces < FILL_BLANK_MIN_SPACES) {
+          return whole;
+        }
+        if (text.replace(/[ \u00A0]/g, "").length > 0) {
+          return whole;
+        }
+        const next = text.replace(/ /g, "\u00A0");
+        if (next === text) {
+          return whole;
+        }
+        return `<w:t${attrs}>${next}</w:t>`;
+      },
+    );
+  });
+}
+
+const SPACE_PADDED_TAIL_MAX = 16;
+const SPACE_PADDED_LEAD_MIN = 20;
+
+/**
+ * WPS often right-aligns a short line (盖章 / 年 月 日) by prefixing dozens of
+ * ordinary spaces under Normal `jc=both`. SuperDoc then wraps that padding onto
+ * its own line and the label falls onto the next page.
+ * Drop the leading spaces and set the paragraph to right alignment. Spaces
+ * inside the label (年  月  日) stay.
+ */
+export function rightAlignSpacePaddedLines(xml: string): string {
+  return xml.replace(/<w:p\b[\s\S]*?<\/w:p>/g, (para) => {
+    const joined = [...para.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)]
+      .map((match) => match[1])
+      .join("");
+    const padded = joined.match(/^( +)(\S[\s\S]*)$/);
+    if (!padded || padded[1].length < SPACE_PADDED_LEAD_MIN) {
+      return para;
+    }
+    const tail = padded[2].replace(/ +$/, "");
+    if (tail.length === 0 || tail.length > SPACE_PADDED_TAIL_MAX) {
+      return para;
+    }
+
+    let next = para;
+    if (/<w:jc\b/.test(next)) {
+      next = next.replace(/<w:jc\b([^>]*)\/>/, '<w:jc w:val="right"/>');
+    } else if (/<w:pPr[\s>]/.test(next)) {
+      next = next.replace(/<w:pPr([^>]*)>/, '<w:pPr$1><w:jc w:val="right"/>');
+    } else {
+      next = next.replace(
+        /<w:p([^>]*)>/,
+        '<w:p$1><w:pPr><w:jc w:val="right"/></w:pPr>',
+      );
+    }
+
+    let remaining = padded[1].length;
+    next = next.replace(
+      /<w:t(\s[^>]*)>([^<]*)<\/w:t>/g,
+      (whole, attrs: string, text: string) => {
+        if (remaining <= 0) {
+          return whole;
+        }
+        let index = 0;
+        while (index < text.length && text[index] === " " && remaining > 0) {
+          index += 1;
+          remaining -= 1;
+        }
+        const rest = text.slice(index);
+        if (!rest) {
+          return "";
+        }
+        const spaceAttr = rest.startsWith(" ") || rest.endsWith(" ")
+          ? attrs.includes("xml:space")
+            ? attrs
+            : `${attrs} xml:space="preserve"`
+          : attrs;
+        return `<w:t${spaceAttr}>${rest}</w:t>`;
+      },
+    );
+    return next;
+  });
+}
+
+/**
+ * Empty paragraphs that copy a 16pt title style (no text, no drawing) still
+ * consume a line. In this commitment letter they sit between the two letters
+ * and push 「年 月 日」 onto a third page. Body blank lines stay (sz 24).
+ */
+export function dropEmptyHeadingParagraphs(xml: string): string {
+  return xml.replace(/<w:p\b[\s\S]*?<\/w:p>/g, (para) => {
+    if (/<w:t[\s>]/.test(para) || /<w:drawing[\s>]/.test(para) || /<w:pict[\s>]/.test(para)) {
+      return para;
+    }
+    const size = para.match(/<w:sz\b[^>]*w:val="(\d+)"/);
+    if (!size || Number(size[1]) < 32) {
+      return para;
+    }
+    return "";
+  });
+}
+
+/**
+ * Enterprise paragraphs set `w:overflowPunct`, so Word/WPS hang a fullwidth
+ * "。" in the right margin instead of giving it a line of its own. SuperDoc
+ * wraps that mark, and the extra line pushes 「年 月 日」 onto the next page.
+ * A negative right indent of about two ems gives that mark room. Right-aligned
+ * lines (盖章 / 年 月 日) are left on the margin.
+ */
+const OVERFLOW_PUNCT_SLACK_TWIPS = 560;
+
+export function extendOverflowPunctuationMargin(xml: string): string {
+  return xml.replace(/<w:p\b[\s\S]*?<\/w:p>/g, (para) => {
+    if (/<w:jc\b[^>]*w:val="right"/.test(para)) {
+      return para;
+    }
+    const hangsPunctuation =
+      /<w:overflowPunct\b/.test(para) || /[。，]/.test(para);
+    if (!hangsPunctuation) {
+      return para;
+    }
+    if (/<w:ind\b[^>]*\bw:right="/.test(para)) {
+      return para;
+    }
+    if (/<w:ind\b/.test(para)) {
+      return para.replace(
+        /<w:ind\b/,
+        `<w:ind w:right="-${OVERFLOW_PUNCT_SLACK_TWIPS}"`,
+      );
+    }
+    if (/<w:pPr[\s>]/.test(para)) {
+      return para.replace(
+        /<w:pPr([^>]*)>/,
+        `<w:pPr$1><w:ind w:right="-${OVERFLOW_PUNCT_SLACK_TWIPS}"/>`,
+      );
+    }
+    return para;
+  });
+}
+
 const WORD_XML_PART =
   /^word\/(?:document|styles|header\d*|footer\d*|footnotes|endnotes)\.xml$/;
 
@@ -223,6 +377,12 @@ export function patchDocxEastAsiaThemeFonts(docxBytes: Uint8Array): Uint8Array {
     }
     if (name === "word/document.xml") {
       xml = patchCjkSectionLayoutXml(xml);
+      xml = rightAlignSpacePaddedLines(xml);
+      xml = dropEmptyHeadingParagraphs(xml);
+      xml = extendOverflowPunctuationMargin(xml);
+    }
+    if (name !== "word/styles.xml") {
+      xml = freezeUnderlinedFillBlanks(xml);
     }
     const patched = patchRFontsEastAsiaThemeSlots(xml, hans);
     if (patched !== original) {

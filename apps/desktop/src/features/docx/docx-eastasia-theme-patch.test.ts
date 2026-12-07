@@ -4,6 +4,10 @@ import { fileURLToPath } from "node:url";
 import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import {
+  freezeUnderlinedFillBlanks,
+  dropEmptyHeadingParagraphs,
+  extendOverflowPunctuationMargin,
+  rightAlignSpacePaddedLines,
   patchDocxEastAsiaThemeFonts,
   patchHeadingStylesLeftAlign,
   normalizeCjkEnumeratorPunctuation,
@@ -97,6 +101,54 @@ describe("docx eastAsia theme patch", () => {
     expect(h1).toContain('w:jc w:val="left"');
   },
   );
+
+  it("turns long underlined space blanks into NBSP", () => {
+    const xml =
+      '<w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t xml:space="preserve">        </w:t></w:r>' +
+      '<w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t xml:space="preserve"> </w:t></w:r>' +
+      '<w:r><w:t xml:space="preserve">        </w:t></w:r>';
+    const out = freezeUnderlinedFillBlanks(xml);
+    expect(out).toContain(`<w:t xml:space="preserve">${"\u00A0".repeat(8)}</w:t>`);
+    expect(out).toContain('<w:t xml:space="preserve"> </w:t>');
+    expect(out).toContain("<w:t xml:space=\"preserve\">        </w:t></w:r>");
+    expect(freezeUnderlinedFillBlanks(out)).toBe(out);
+  });
+
+  it("right-aligns space-padded short lines and keeps 年 月 日 gaps", () => {
+    const xml =
+      '<w:p><w:pPr><w:spacing w:line="420" w:lineRule="exact"/></w:pPr>' +
+      '<w:r><w:t xml:space="preserve">                                                      年</w:t></w:r>' +
+      '<w:r><w:t xml:space="preserve">   月 </w:t></w:r>' +
+      '<w:r><w:t>日</w:t></w:r></w:p>';
+    const out = rightAlignSpacePaddedLines(xml);
+    expect(out).toContain('<w:jc w:val="right"/>');
+    expect(out).toContain(">年</w:t>");
+    expect(out).toContain('xml:space="preserve">   月 </w:t>');
+    expect(out).not.toMatch(/> {20,}/);
+    expect(rightAlignSpacePaddedLines(out)).toBe(out);
+  });
+
+  it("drops empty 16pt paragraphs and keeps body blank lines", () => {
+    const xml =
+      '<w:p><w:pPr><w:rPr><w:sz w:val="32"/></w:rPr></w:pPr></w:p>' +
+      '<w:p><w:pPr><w:rPr><w:sz w:val="24"/></w:rPr></w:pPr></w:p>' +
+      '<w:p><w:r><w:rPr><w:sz w:val="32"/></w:rPr><w:t>标题</w:t></w:r></w:p>';
+    const out = dropEmptyHeadingParagraphs(xml);
+    expect(out).not.toContain('w:val="32"/></w:rPr></w:pPr></w:p>');
+    expect(out).toContain('w:val="24"');
+    expect(out).toContain(">标题</w:t>");
+  });
+
+  it("gives overflowPunct paragraphs one em of right slack", () => {
+    const xml =
+      '<w:p><w:pPr><w:overflowPunct/><w:ind w:firstLine="420"/></w:pPr><w:r><w:t>联系。</w:t></w:r></w:p>' +
+      '<w:p><w:pPr><w:jc w:val="right"/><w:overflowPunct/></w:pPr><w:r><w:t>年 月 日</w:t></w:r></w:p>';
+    const out = extendOverflowPunctuationMargin(xml);
+    expect(out).toContain('w:right="-560"');
+    expect(out.match(/w:right="-560"/g)).toHaveLength(1);
+    expect(out).toContain('w:val="right"');
+    expect(extendOverflowPunctuationMargin(out)).toBe(out);
+  });
 
   it("patchHeadingStylesLeftAlign is idempotent", () => {
     const once = patchHeadingStylesLeftAlign(
