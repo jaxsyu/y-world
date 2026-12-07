@@ -13,8 +13,8 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 - [x] Export / save-as IPC + Settings + command palette + focus mode
 - [x] PDF thumbnails strip, print, export copy
 - [x] `RELEASE_macOS.md`, `M2_SIGNOFF.md`, `PDF_PAGE_OPS.md` scaffold
-- [ ] **人工验收** — [M2_SIGNOFF.md](./M2_SIGNOFF.md) 表：D2 中文渲染、D3–D7 Word 编辑、D8/D10、PDF 批注外链
-- [ ] Apple signing / notarization + Tauri updater (see RELEASE_macOS.md)
+- [x] 人工验收 D2、D3–D8、D10、PDF 批注外链（2026-12-07，[M2_SIGNOFF.md](./M2_SIGNOFF.md)）
+- [ ] Apple signing / notarization + Tauri updater（对外分发前，见 RELEASE_macOS.md）
 
 ### M1 — internal Alpha (macOS-first)
 
@@ -42,7 +42,7 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 **已缓解：** 字体/主题槽位/标题左对齐/章节号；`freezeUnderlinedFillBlanks`；`rightAlignSpacePaddedLines`、`dropEmptyHeadingParagraphs`、`extendOverflowPunctuationMargin`（分页「年 月 日」）；单测 +12。
 
-**待你验收：** D2（承诺书 2 页、填空、自选模板）及 DOCX_REGRESSION D3–D7 — 见 M2_SIGNOFF 人工表。M2 未关闭。
+**签核：** 2026-12-07 维护者确认 D2 与 Word 回归通过。对外发布签名仍未做。可开始 M3（AI）功能开发；未签名包不适合公开分发。
 
 **本地 fixture：** `暑期实习…docx`、`自选项目模板-240603.docx` 在 `.gitignore`，单测/e2e 缺文件则 skip。
 

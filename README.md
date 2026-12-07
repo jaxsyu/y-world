@@ -13,6 +13,7 @@ A lightweight, local-first desktop document app for **macOS** and **Windows**. Y
 | Environment & monorepo scaffold | Done (macOS host) |
 | M0 — technical validation & engineering base | **Done** (macOS; [sign-off](./docs/M0_SIGNOFF.md)) |
 | M1 — internal Alpha | **Done** (macOS, 2026-12-07; [sign-off](./docs/M1_SIGNOFF.md)) |
+| M2 — public Beta | **Functional sign-off** (macOS, 2026-12-07; [sign-off](./docs/M2_SIGNOFF.md)); signing/notarization and Windows not done |
 
 Product scope, architecture, and engineering rules are defined in [docs/Yworld_项目开发说明.md](./docs/Yworld_项目开发说明.md) (Chinese; authoritative for now).
 
