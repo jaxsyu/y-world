@@ -4,6 +4,32 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ---
 
+## 2026-12-09 — macOS 应用图标（Dock，release）
+
+**文档：** [RELEASE_macOS.md](./RELEASE_macOS.md) §6。
+
+**交付：** 新主图 → `logo-fullbleed-square.png` / `dock-icon.png`（squircle 透明外轮廓）；`pnpm tauri icon` 更新 `icons/icon.icns`；`macos_dock_icon.rs`（release）运行中 `setApplicationIconImage` + `NSWorkspace.setIcon` 写入 `.app`，使 Dock **运行与退出固定**均为圆角（Ventura 13 验收）。`refresh-mac-icons.sh`、`build.rs` 监听 `icons/dock-icon.png`。
+
+**关键点：** Launchpad 与 Dock 渲染路径不同；单靠 `icns` 退出后 Dock 仍可能方角；JPEG 误标 PNG、`target/` 在仓库根、DMG `disk busy` 见 RELEASE §5–6。dev 不编 `macos_dock_icon`，Dock 方角可忽略。
+
+**隐私：** `recents.json` / recovery 仅在 `~/Library/Application Support/app.yworld.desktop/`，不进安装包、未进 Git。
+
+---
+
+## 2026-12-08 — DOCX 混排提前换行（记录，未修）
+
+**文档：** [DOCX_CJK_LAYOUT.md](./DOCX_CJK_LAYOUT.md)「未修：混排提前换行」。
+
+编辑时未输入换行，行尾仍会空出一大截。SuperDoc 2.38 按空格切块，一块放不进剩余宽度就整块换行，块内不按字拆。应用层不能在不改正文的情况下修好；字间插空格能写满行，但会进入查找、复制和保存。
+
+---
+
+## 2026-12-08 — 访达「打开方式」与 release 构建标识
+
+**macOS 打开方式：** 访达「打开方式」只启动已安装的 `Yworld.app` bundle（内嵌构建时 `dist`），不会指向 `pnpm tauri dev`。前端/UI 变更后需 `pnpm --filter @yworld/desktop build`，替换 `/Applications/Yworld.app`，并 `lsregister -f -R -trusted`（见 [RELEASE_macOS.md](./RELEASE_macOS.md) §5）。设置「关于」在 release build 显示 git 短 hash（`__YWORLD_BUILD_REV__`）。
+
+---
+
 ## Todo
 
 ### M2 — public Beta (macOS-first)
@@ -16,6 +42,7 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 - [x] 人工验收 D2、D3–D8、D10、PDF 批注外链（2026-12-07，[M2_SIGNOFF.md](./M2_SIGNOFF.md)）
 - [ ] Apple signing / notarization + Tauri updater（对外分发前，见 RELEASE_macOS.md）
 - [x] 进入 M3 前的前端界面重构（2026-12-08 验收，见 [前端界面改造方案.md](./前端界面改造方案.md)）
+- [ ] DOCX 混排提前换行（SuperDoc 整块换行；见 [DOCX_CJK_LAYOUT.md](./DOCX_CJK_LAYOUT.md)，2026-12-08 记录，未修）
 
 ### M1 — internal Alpha (macOS-first)
 

@@ -1,9 +1,11 @@
 mod commands;
 mod file_service;
+#[cfg(all(target_os = "macos", not(debug_assertions)))]
+mod macos_dock_icon;
 mod recents;
 mod recovery;
 
-use tauri::Manager;
+use tauri::{Manager, RunEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -39,6 +41,16 @@ pub fn run() {
             commands::pick_save_path,
             commands::write_bytes_to_path,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_app_handle, event| {
+            match event {
+                RunEvent::Ready | RunEvent::Resumed => {
+                    // Release only: running Dock tile (dev keeps Tauri’s square embed — OK).
+                    #[cfg(all(target_os = "macos", not(debug_assertions)))]
+                    macos_dock_icon::apply();
+                }
+                _ => {}
+            }
+        });
 }

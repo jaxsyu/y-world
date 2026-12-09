@@ -160,6 +160,7 @@ export function SettingsDialog({
             {version ? (
               <p className="muted">
                 {t(locale, "aboutVersion")} {version}
+                {__YWORLD_BUILD_REV__ ? ` · ${t(locale, "aboutBuild")} ${__YWORLD_BUILD_REV__}` : null}
               </p>
             ) : null}
             <p className="muted">{t(locale, "aboutLocal")}</p>
