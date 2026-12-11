@@ -1,4 +1,11 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import type { Locale } from "@/app/i18n";
 import { t } from "@/app/i18n";
 import type { OpenedFile } from "@/core/document-engine";
@@ -16,7 +23,10 @@ import {
   markdownOutlineFromBody,
   splitFrontMatter,
 } from "@/core/markdown-front-matter";
-import { MarkdownSpike } from "@/features/markdown/markdown-engine";
+import {
+  MarkdownSpike,
+  type MarkdownFormatApi,
+} from "@/features/markdown/markdown-engine";
 import type { DocxEngineHandle } from "@/features/docx/docx-engine";
 import { isDocxEditingAllowed } from "@/features/docx/edit-policy";
 import { useAppStore } from "@/app/store";
@@ -45,9 +55,7 @@ interface EngineHostProps {
   onRegisterOutlineNavigator?: (
     handler: ((item: OutlineItem) => void) | null,
   ) => void;
-  onRegisterSaveHandler?: (
-    handler: (() => Promise<boolean>) | null,
-  ) => void;
+  onRegisterSaveHandler?: (handler: (() => Promise<boolean>) | null) => void;
   onRegisterMarkdownExport?: (
     getter: (() => { serialized: string; displayName: string } | null) | null,
   ) => void;
@@ -59,6 +67,7 @@ interface EngineHostProps {
   ) => void;
   onRegisterFind?: (controller: FindController | null) => void;
   onFindCount?: (count: FindCount | null) => void;
+  onRegisterFormat?: (api: MarkdownFormatApi | null) => void;
 }
 
 export function EngineHost({
@@ -77,6 +86,7 @@ export function EngineHost({
   onRegisterBytesGetter,
   onRegisterFind,
   onFindCount,
+  onRegisterFormat,
 }: EngineHostProps) {
   const [bytes, setBytes] = useState<Uint8Array | null>(null);
   const [markdownBody, setMarkdownBody] = useState("");
@@ -97,9 +107,8 @@ export function EngineHost({
   const registerDocxExport = useCallback((handle: DocxEngineHandle | null) => {
     docxExportRef.current = handle;
   }, []);
-  const docxReadOnly = file.format === "docx"
-    ? !isDocxEditingAllowed(file.displayName)
-    : true;
+  const docxReadOnly =
+    file.format === "docx" ? !isDocxEditingAllowed(file.displayName) : true;
 
   const markDirty = useCallback(
     (dirty: boolean) => {
@@ -216,7 +225,11 @@ export function EngineHost({
   };
 
   const applySaveResult = useCallback(
-    (ok: boolean, error: "conflict" | "io" | "editGenerationMismatch" | undefined, stillDirty: boolean) => {
+    (
+      ok: boolean,
+      error: "conflict" | "io" | "editGenerationMismatch" | undefined,
+      stillDirty: boolean,
+    ) => {
       if (!ok) {
         setTabStatus(file.fileId, error === "conflict" ? "conflict" : "error");
         return false;
@@ -370,13 +383,7 @@ export function EngineHost({
       return null;
     });
     return () => onRegisterBytesGetter?.(null);
-  }, [
-    file.format,
-    frontMatter,
-    isActive,
-    markdownBody,
-    onRegisterBytesGetter,
-  ]);
+  }, [file.format, frontMatter, isActive, markdownBody, onRegisterBytesGetter]);
 
   if (error) {
     return (
@@ -389,9 +396,7 @@ export function EngineHost({
     return <p>{t(locale, "loading")}</p>;
   }
   if (encodingError) {
-    return (
-      <p className="warn">{t(locale, "encodingError")}</p>
-    );
+    return <p className="warn">{t(locale, "encodingError")}</p>;
   }
 
   return (
@@ -400,10 +405,14 @@ export function EngineHost({
         <MarkdownSpike
           key={file.fileId}
           file={file}
-          locale={locale}
           initialBody={markdownBody}
           onChange={(next) => void persistMarkdown(next)}
           onRegisterOutlineNavigator={onRegisterOutlineNavigator}
+          onRegisterFormat={
+            isActive && file.format === "markdown"
+              ? onRegisterFormat
+              : undefined
+          }
         />
       ) : null}
       {file.format === "docx" ? (

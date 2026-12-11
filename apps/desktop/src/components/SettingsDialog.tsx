@@ -3,6 +3,9 @@ import { getVersion } from "@tauri-apps/api/app";
 import type { Locale } from "@/app/i18n";
 import { t } from "@/app/i18n";
 import type { ThemeMode } from "@/app/theme";
+import { IconClose } from "./icons";
+
+type SettingsSection = "general" | "shortcuts" | "about";
 
 interface SettingsDialogProps {
   locale: Locale;
@@ -31,6 +34,7 @@ export function SettingsDialog({
   modKey,
 }: SettingsDialogProps) {
   const [version, setVersion] = useState("");
+  const [section, setSection] = useState<SettingsSection>("general");
 
   useEffect(() => {
     if (!open) {
@@ -45,6 +49,12 @@ export function SettingsDialog({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose, open]);
+
+  useEffect(() => {
+    if (!open) {
+      setSection("general");
+    }
+  }, [open]);
 
   useEffect(() => {
     if (!open) {
@@ -92,81 +102,119 @@ export function SettingsDialog({
       >
         <header className="modal-header">
           <h2 id="settings-title">{t(locale, "settingsTitle")}</h2>
-          <button type="button" className="modal-close" onClick={onClose}>
-            ×
+          <button
+            type="button"
+            className="modal-close"
+            aria-label={t(locale, "dismiss")}
+            onClick={onClose}
+          >
+            <IconClose />
           </button>
         </header>
+        <div className="settings-tabs" role="tablist">
+          {(
+            [
+              ["general", "settingsGeneral"],
+              ["shortcuts", "shortcuts"],
+              ["about", "settingsAbout"],
+            ] as const
+          ).map(([id, key]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={section === id}
+              className={section === id ? "is-selected" : ""}
+              onClick={() => setSection(id)}
+            >
+              {t(locale, key)}
+            </button>
+          ))}
+        </div>
         <div className="settings-body">
-          <section>
-            <h3>{t(locale, "settingsAppearance")}</h3>
-            <p className="settings-label">{t(locale, "theme")}</p>
-            <div className="settings-segment" role="radiogroup" aria-label={t(locale, "theme")}>
-              {(
-                [
-                  ["system", "themeSystem"],
-                  ["light", "themeLight"],
-                  ["dark", "themeDark"],
-                ] as const
-              ).map(([mode, key]) => (
+          {section === "general" ? (
+            <section role="tabpanel">
+              <p className="settings-label">{t(locale, "theme")}</p>
+              <div
+                className="settings-segment"
+                role="radiogroup"
+                aria-label={t(locale, "theme")}
+              >
+                {(
+                  [
+                    ["system", "themeSystem"],
+                    ["light", "themeLight"],
+                    ["dark", "themeDark"],
+                  ] as const
+                ).map(([mode, key]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    role="radio"
+                    aria-checked={themeMode === mode}
+                    className={themeMode === mode ? "is-selected" : ""}
+                    onClick={() => onThemeChange(mode)}
+                  >
+                    {t(locale, key)}
+                  </button>
+                ))}
+              </div>
+              <p className="settings-label">{t(locale, "language")}</p>
+              <div
+                className="settings-segment"
+                role="radiogroup"
+                aria-label={t(locale, "language")}
+              >
                 <button
-                  key={mode}
                   type="button"
                   role="radio"
-                  aria-checked={themeMode === mode}
-                  className={themeMode === mode ? "is-selected" : ""}
-                  onClick={() => onThemeChange(mode)}
+                  aria-checked={locale === "zh-CN"}
+                  className={locale === "zh-CN" ? "is-selected" : ""}
+                  onClick={() => onLocaleChange("zh-CN")}
                 >
-                  {t(locale, key)}
+                  中文
                 </button>
-              ))}
-            </div>
-            <p className="settings-label">{t(locale, "language")}</p>
-            <div className="settings-segment" role="radiogroup" aria-label={t(locale, "language")}>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={locale === "zh-CN"}
-                className={locale === "zh-CN" ? "is-selected" : ""}
-                onClick={() => onLocaleChange("zh-CN")}
-              >
-                中文
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={locale === "en"}
-                className={locale === "en" ? "is-selected" : ""}
-                onClick={() => onLocaleChange("en")}
-              >
-                English
-              </button>
-            </div>
-          </section>
-          <section>
-            <h3>{t(locale, "shortcuts")}</h3>
-            <ul className="shortcut-list">
-              {shortcuts.map((item) => (
-                <li key={item.keys + item.label}>
-                  <span>{item.label}</span>
-                  <kbd>{item.keys}</kbd>
-                </li>
-              ))}
-            </ul>
-            <p className="muted">{t(locale, "shortcutFooter")}</p>
-          </section>
-          <section>
-            <h3>{t(locale, "settingsAbout")}</h3>
-            <p>{t(locale, "appName")}</p>
-            {version ? (
-              <p className="muted">
-                {t(locale, "aboutVersion")} {version}
-                {__YWORLD_BUILD_REV__ ? ` · ${t(locale, "aboutBuild")} ${__YWORLD_BUILD_REV__}` : null}
-              </p>
-            ) : null}
-            <p className="muted">{t(locale, "aboutLocal")}</p>
-            <p className="muted">{t(locale, "updatesPlaceholder")}</p>
-            <p className="muted">{t(locale, "backupNote")}</p>
-          </section>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={locale === "en"}
+                  className={locale === "en" ? "is-selected" : ""}
+                  onClick={() => onLocaleChange("en")}
+                >
+                  English
+                </button>
+              </div>
+            </section>
+          ) : null}
+          {section === "shortcuts" ? (
+            <section role="tabpanel">
+              <ul className="shortcut-list">
+                {shortcuts.map((item) => (
+                  <li key={item.keys + item.label}>
+                    <span>{item.label}</span>
+                    <kbd>{item.keys}</kbd>
+                  </li>
+                ))}
+              </ul>
+              <p className="muted">{t(locale, "shortcutFooter")}</p>
+            </section>
+          ) : null}
+          {section === "about" ? (
+            <section role="tabpanel">
+              <p className="settings-about-name">{t(locale, "appName")}</p>
+              {version ? (
+                <p className="muted">
+                  {t(locale, "aboutVersion")} {version}
+                  {__YWORLD_BUILD_REV__
+                    ? ` · ${t(locale, "aboutBuild")} ${__YWORLD_BUILD_REV__}`
+                    : null}
+                </p>
+              ) : null}
+              <p className="muted">{t(locale, "aboutLocal")}</p>
+              <p className="muted">{t(locale, "updatesPlaceholder")}</p>
+              <p className="muted">{t(locale, "backupNote")}</p>
+            </section>
+          ) : null}
         </div>
       </div>
     </div>

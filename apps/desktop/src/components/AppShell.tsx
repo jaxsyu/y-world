@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { applyTheme, loadThemeMode, saveThemeMode, type ThemeMode } from "@/app/theme";
+import {
+  applyTheme,
+  loadThemeMode,
+  saveThemeMode,
+  type ThemeMode,
+} from "@/app/theme";
 import { loadLocale, saveLocale, t, type Locale } from "@/app/i18n";
 import { useAppStore } from "@/app/store";
 import {
@@ -30,22 +35,63 @@ import {
 } from "@/core/markdown-export";
 import { splitFrontMatter } from "@/core/markdown-front-matter";
 import { dropMarkdownTabState } from "@/core/markdown-tab-cache";
+import type { MarkdownFormatApi } from "@/features/markdown/markdown-engine";
 import { EngineHost } from "./EngineHost";
 import { FileServicePanel } from "./FileServicePanel";
 import { SettingsDialog } from "./SettingsDialog";
 import { CommandPalette, type CommandAction } from "./CommandPalette";
-import { TabBar } from "./TabBar";
-import { PlusMenu } from "./PlusMenu";
 import { DocumentSidebar } from "./DocumentSidebar";
 import { FindBar } from "./FindBar";
 import { StatusBanner } from "./StatusBanner";
 import { DropOverlay } from "./DropOverlay";
-import { StartPage } from "./StartPage";
 import { RecoveryModal } from "./RecoveryModal";
+import { WorkspaceHeader } from "./WorkspaceHeader";
+import { WorkspaceSidebar } from "./WorkspaceSidebar";
+import { MarkdownFormatBar } from "./MarkdownFormatBar";
 
 const SIDEBAR_KEY = "yworld-sidebar";
+const FILE_SIDEBAR_KEY = "yworld-file-sidebar";
+const FILE_SIDEBAR_WIDTH_KEY = "yworld-file-sidebar-width";
+const FILE_SIDEBAR_MIN = 180;
+const FILE_SIDEBAR_MAX = 480;
+const FILE_SIDEBAR_DEFAULT = 220;
 const NARROW_PX = 860;
 const WIDE_PX = 940;
+
+function clampFileSidebar(value: number): number {
+  return Math.min(
+    FILE_SIDEBAR_MAX,
+    Math.max(FILE_SIDEBAR_MIN, Math.round(value)),
+  );
+}
+
+function loadFileSidebarOpen(): boolean {
+  try {
+    return localStorage.getItem(FILE_SIDEBAR_KEY) !== "closed";
+  } catch {
+    return true;
+  }
+}
+
+function loadFileSidebarWidth(): number {
+  try {
+    const value = Number(localStorage.getItem(FILE_SIDEBAR_WIDTH_KEY));
+    if (Number.isFinite(value)) {
+      return clampFileSidebar(value);
+    }
+  } catch {
+    /* ignore */
+  }
+  return FILE_SIDEBAR_DEFAULT;
+}
+
+function saveFileSidebarOpen(open: boolean) {
+  try {
+    localStorage.setItem(FILE_SIDEBAR_KEY, open ? "open" : "closed");
+  } catch {
+    /* ignore */
+  }
+}
 
 function loadSidebarPref(): "open" | "closed" | null {
   try {
@@ -113,12 +159,16 @@ export function AppShell() {
   const [outlineReady, setOutlineReady] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [plusOpen, setPlusOpen] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [markdownFormat, setMarkdownFormat] =
+    useState<MarkdownFormatApi | null>(null);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [bannerNotes, setBannerNotes] = useState<Record<string, string>>({});
   const [sidebarPref, setSidebarPref] = useState(loadSidebarPref);
+  const [fileSidebarOpen, setFileSidebarOpen] = useState(loadFileSidebarOpen);
+  const [fileSidebarWidth, setFileSidebarWidth] =
+    useState(loadFileSidebarWidth);
   const [narrowHold, setNarrowHold] = useState(
     () => window.innerWidth < NARROW_PX,
   );
@@ -127,14 +177,15 @@ export function AppShell() {
   const [thumbHost, setThumbHost] = useState<HTMLDivElement | null>(null);
 
   const saveHandlerRef = useRef<(() => Promise<boolean>) | null>(null);
-  const bytesGetterRef = useRef<(() => Promise<Uint8Array | null>) | null>(null);
+  const bytesGetterRef = useRef<(() => Promise<Uint8Array | null>) | null>(
+    null,
+  );
   const findControllerRef = useRef<FindController | null>(null);
   const markdownExportRef = useRef<
     (() => { serialized: string; displayName: string } | null) | null
   >(null);
-  const plusButtonRef = useRef<HTMLButtonElement>(null);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
-  const focusButtonRef = useRef<HTMLButtonElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const findInputRef = useRef<HTMLInputElement>(null);
   const paletteRestoreRef = useRef<HTMLElement | null>(null);
   const registerFind = useCallback((controller: FindController | null) => {
@@ -157,7 +208,9 @@ export function AppShell() {
     });
   }, []);
   const reportOutline = useCallback((items: OutlineItem[]) => {
-    setOutlineItems((current) => (sameOutline(current, items) ? current : items));
+    setOutlineItems((current) =>
+      sameOutline(current, items) ? current : items,
+    );
     setOutlineReady(true);
   }, []);
 
@@ -169,9 +222,7 @@ export function AppShell() {
       : "Ctrl";
 
   const noOutline =
-    outlineReady &&
-    outlineItems.length === 0 &&
-    activeFile?.format !== "pdf";
+    outlineReady && outlineItems.length === 0 && activeFile?.format !== "pdf";
   const explicitOpen =
     sidebarPref === "open" || (sidebarPref === null && !noOutline);
   const sidebarVisible =
@@ -214,10 +265,16 @@ export function AppShell() {
 
   const openPaths = useCallback(
     async (paths: string[]) => {
-      const supported = paths.filter((path) => formatFromPath(path) !== "unknown");
-      const rejected = paths.filter((path) => formatFromPath(path) === "unknown");
+      const supported = paths.filter(
+        (path) => formatFromPath(path) !== "unknown",
+      );
+      const rejected = paths.filter(
+        (path) => formatFromPath(path) === "unknown",
+      );
       if (rejected.length) {
-        const names = rejected.map(fileNameOf).join(locale === "zh-CN" ? "、" : ", ");
+        const names = rejected
+          .map(fileNameOf)
+          .join(locale === "zh-CN" ? "、" : ", ");
         setNotice(`${t(locale, "unsupportedFormat")} ${names}`);
       } else {
         setNotice(null);
@@ -271,9 +328,8 @@ export function AppShell() {
     }
   }, [locale, openPaths]);
 
-  const closePlus = useCallback(() => {
-    setPlusOpen(false);
-    requestAnimationFrame(() => plusButtonRef.current?.focus());
+  const registerFormat = useCallback((api: MarkdownFormatApi | null) => {
+    setMarkdownFormat(api);
   }, []);
 
   useEffect(() => {
@@ -386,10 +442,14 @@ export function AppShell() {
       return;
     }
     if (existing) {
-      const other = useAppStore.getState().tabs.find((tab) => tab.fileId === existing);
+      const other = useAppStore
+        .getState()
+        .tabs.find((tab) => tab.fileId === existing);
       const dirty =
         other &&
-        (other.dirty || other.status === "conflict" || other.status === "error");
+        (other.dirty ||
+          other.status === "conflict" ||
+          other.status === "error");
       if (dirty && !window.confirm(t(locale, "saveAsDirtyConfirm"))) {
         return;
       }
@@ -437,16 +497,6 @@ export function AppShell() {
   const onLocaleChange = (next: Locale) => {
     setLocale(next);
     saveLocale(next);
-  };
-
-  const toggleSidebar = () => {
-    const next = !sidebarVisible;
-    const value = next ? "open" : "closed";
-    setSidebarPref(value);
-    saveSidebarPref(value);
-    if (next) {
-      setNarrowHold(false);
-    }
   };
 
   const closeSettings = () => {
@@ -571,9 +621,7 @@ export function AppShell() {
       },
       {
         id: "focus",
-        label: focusMode
-          ? t(locale, "focusModeExit")
-          : t(locale, "focusMode"),
+        label: focusMode ? t(locale, "focusModeExit") : t(locale, "focusMode"),
         run: () => setFocusMode(!focusMode),
       },
     ];
@@ -670,7 +718,8 @@ export function AppShell() {
       if (event.shiftKey && key === "p") {
         event.preventDefault();
         event.stopPropagation();
-        paletteRestoreRef.current = document.activeElement as HTMLElement | null;
+        paletteRestoreRef.current =
+          document.activeElement as HTMLElement | null;
         setPaletteOpen(true);
         return;
       }
@@ -689,7 +738,16 @@ export function AppShell() {
       if (event.shiftKey) {
         return;
       }
-      if (key === "n") {
+      if (key === "k") {
+        event.preventDefault();
+        event.stopPropagation();
+        setFileSidebarOpen(true);
+        saveFileSidebarOpen(true);
+        requestAnimationFrame(() => {
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+        });
+      } else if (key === "n") {
         event.preventDefault();
         event.stopPropagation();
         void createMarkdown();
@@ -714,8 +772,9 @@ export function AppShell() {
         setFindOpen(true);
         const format = useAppStore
           .getState()
-          .files.find((file) => file.fileId === useAppStore.getState().activeFileId)
-          ?.format;
+          .files.find(
+            (file) => file.fileId === useAppStore.getState().activeFileId,
+          )?.format;
         if (format === "docx" || format === "pdf") {
           requestAnimationFrame(() => findInputRef.current?.focus());
         }
@@ -723,14 +782,22 @@ export function AppShell() {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [createDocx, createMarkdown, openPicker, setFindOpen, setFindQuery, setFocusMode]);
+  }, [
+    createDocx,
+    createMarkdown,
+    openPicker,
+    setFindOpen,
+    setFindQuery,
+    setFocusMode,
+  ]);
 
   const showBanner =
     activeTab != null &&
     (activeTab.status === "conflict" || activeTab.status === "error") &&
     !activeTab.bannerCollapsed;
 
-  const findUnsupported = activeFile?.format === "markdown" || activeFile == null;
+  const findUnsupported =
+    activeFile?.format === "markdown" || activeFile == null;
 
   useEffect(() => {
     if (!findOpen || findUnsupported) {
@@ -740,86 +807,84 @@ export function AppShell() {
     return () => cancelAnimationFrame(frame);
   }, [findOpen, findUnsupported]);
 
+  const chromeHidden = focusMode && files.length > 0;
+
   return (
     <div className={focusMode ? "app-shell app-shell--focus" : "app-shell"}>
-      {files.length === 0 ? (
-        <StartPage
-          locale={locale}
-          modKey={modKey}
-          recents={recents}
-          notice={notice}
-          settingsRef={settingsButtonRef}
-          onOpen={() => void openPicker()}
-          onNewMarkdown={() => void createMarkdown()}
-          onNewDocx={() => void createDocx()}
-          onOpenRecent={(path) => void openPaths([path])}
-          onForget={(path) => {
-            void forgetRecent(path).then(() => refreshRecents());
-          }}
-          onSettings={() => setSettingsOpen(true)}
-        />
-      ) : !focusMode ? (
-        <TabBar
+      {chromeHidden ? null : (
+        <WorkspaceHeader
           locale={locale}
           files={files}
           tabs={tabs}
           activeFileId={activeFileId}
-          sidebarOpen={sidebarVisible}
-          onToggleSidebar={toggleSidebar}
           onActivate={setActive}
-          onClose={(fileId) => void handleCloseTabRef.current(fileId)}
-          onExpandStatus={expandBanner}
-          plusRef={plusButtonRef}
-          plusOpen={plusOpen}
-          onTogglePlus={() => setPlusOpen((open) => !open)}
-          onClosePlus={closePlus}
-          menu={
-            <PlusMenu
-              locale={locale}
-              open={plusOpen}
-              recents={recents}
-              onClose={closePlus}
-              onNewMarkdown={() => {
-                closePlus();
-                void createMarkdown();
-              }}
-              onNewDocx={() => {
-                closePlus();
-                void createDocx();
-              }}
-              onOpen={() => {
-                closePlus();
-                void openPicker();
-              }}
-              onOpenRecent={(path) => {
-                closePlus();
-                void openPaths([path]);
-              }}
-              onForget={(path) => {
-                void forgetRecent(path).then(() => refreshRecents());
-              }}
-            />
-          }
-          focusRef={focusButtonRef}
-          onFocusMode={() => setFocusMode(true)}
-          settingsRef={settingsButtonRef}
-          onSettings={() => setSettingsOpen(true)}
+          onCloseFile={(fileId) => void handleCloseTabRef.current(fileId)}
+          onOpen={() => void openPicker()}
+          onNewMarkdown={() => void createMarkdown()}
+          onNewDocx={() => void createDocx()}
+          onExpandStatus={() => {
+            if (activeFileId) {
+              expandBanner(activeFileId);
+            }
+          }}
+          fileSidebarOpen={fileSidebarOpen}
+          onToggleFileSidebar={() => {
+            setFileSidebarOpen((open) => {
+              const next = !open;
+              saveFileSidebarOpen(next);
+              return next;
+            });
+          }}
+          outlineOpen={sidebarVisible}
+          onToggleOutline={() => {
+            if (sidebarVisible) {
+              setSidebarPref("closed");
+              saveSidebarPref("closed");
+              return;
+            }
+            showOutline();
+          }}
         />
-      ) : null}
-      {files.length > 0 ? (
-      <div className="shell-body">
-        {sidebarVisible && activeFile ? (
-          <DocumentSidebar
+      )}
+      <div className="workspace-row">
+        {chromeHidden || !fileSidebarOpen ? null : (
+          <WorkspaceSidebar
             locale={locale}
-            format={activeFile.format}
-            panel={activeFile.format === "pdf" ? pdfPanel : "outline"}
-            onPanel={setPdfPanel}
-            items={outlineItems}
-            onItemClick={(item) => outlineNavigate?.(item)}
-            thumbSlotRef={setThumbHost}
+            modKey={modKey}
+            files={files}
+            tabs={tabs}
+            activeFileId={activeFileId}
+            recents={recents}
+            searchRef={searchInputRef}
+            settingsRef={settingsButtonRef}
+            onActivate={setActive}
+            onClose={(fileId) => void handleCloseTabRef.current(fileId)}
+            onOpenRecent={(path) => void openPaths([path])}
+            onForget={(path) => {
+              void forgetRecent(path).then(() => refreshRecents());
+            }}
+            onSettings={() => setSettingsOpen(true)}
+            width={fileSidebarWidth}
+            onWidth={(value) => {
+              const next = clampFileSidebar(value);
+              setFileSidebarWidth(next);
+              return next;
+            }}
+            onWidthCommit={(value) => {
+              const next = clampFileSidebar(value);
+              setFileSidebarWidth(next);
+              try {
+                localStorage.setItem(FILE_SIDEBAR_WIDTH_KEY, String(next));
+              } catch {
+                /* ignore */
+              }
+            }}
           />
-        ) : null}
-        <main className="shell-main">
+        )}
+        <div className="workspace-main">
+          {chromeHidden || activeFile?.format !== "markdown" ? null : (
+            <MarkdownFormatBar locale={locale} api={markdownFormat} />
+          )}
           {showBanner && activeFileId && activeTab ? (
             <StatusBanner
               locale={locale}
@@ -831,107 +896,136 @@ export function AppShell() {
               onRetry={() => void saveHandlerRef.current?.()}
             />
           ) : null}
-          <div
-            className={
-              activeFile?.format === "pdf"
-                ? "shell-doc is-pdf-view"
-                : activeFile?.format === "markdown"
-                  ? "shell-doc is-markdown-view"
-                  : "shell-doc"
-            }
-          >
-            {findOpen ? (
-              <FindBar
+          <div className="shell-body">
+            {sidebarVisible && activeFile ? (
+              <DocumentSidebar
                 locale={locale}
-                unsupported={findUnsupported}
-                query={findQuery}
-                count={findUnsupported ? null : findCount}
-                inputRef={findInputRef}
-                onQuery={setFindQuery}
-                onClose={() => {
-                  setFindOpen(false);
-                  setFindQuery("");
+                format={activeFile.format}
+                panel={activeFile.format === "pdf" ? pdfPanel : "outline"}
+                onPanel={setPdfPanel}
+                items={outlineItems}
+                onItemClick={(item) => outlineNavigate?.(item)}
+                thumbSlotRef={setThumbHost}
+                onCollapse={() => {
+                  setSidebarPref("closed");
+                  saveSidebarPref("closed");
                 }}
-                onNext={() => findControllerRef.current?.next()}
-                onPrevious={() => findControllerRef.current?.previous()}
               />
             ) : null}
-            {files.length === 0 ? (
-              <p className="empty-state">{notice ?? t(locale, "noDocument")}</p>
-            ) : (
-              files.map((file) => {
-                const isActive = file.fileId === activeFileId;
-                const tab = tabs.find((item) => item.fileId === file.fileId);
-                const retain =
-                  file.format === "markdown" ||
-                  isActive ||
-                  Boolean(
-                    tab &&
-                      (tab.dirty ||
-                        tab.status === "conflict" ||
-                        tab.status === "error" ||
-                        tab.status === "saving"),
-                  );
-                if (!retain) {
-                  return null;
+            <main className="shell-main">
+              <div
+                className={
+                  activeFile?.format === "pdf"
+                    ? "shell-doc is-pdf-view"
+                    : activeFile?.format === "markdown"
+                      ? "shell-doc is-markdown-view"
+                      : "shell-doc"
                 }
-                return (
-                  <div
-                    key={file.fileId}
-                    className="engine-host-pane"
-                    hidden={!isActive}
-                  >
-                    <EngineHost
-                      file={file}
-                      isActive={isActive}
-                      locale={locale}
-                      reloadNonce={
-                        isActive
-                          ? reloadNonce
-                          : (useAppStore.getState().reloadNonce[file.fileId] ?? 0)
-                      }
-                      findQuery={findQuery}
-                      onOutlineChange={isActive ? reportOutline : undefined}
-                      onRegisterOutlineNavigator={
-                        isActive ? setOutlineNavigate : undefined
-                      }
-                      onRegisterSaveHandler={(handler) => {
-                        if (isActive) {
-                          saveHandlerRef.current = handler;
-                        }
-                      }}
-                      onRegisterMarkdownExport={(getter) => {
-                        if (isActive) {
-                          markdownExportRef.current = getter;
-                        }
-                      }}
-                      onRegisterBytesGetter={(getter) => {
-                        if (isActive) {
-                          bytesGetterRef.current = getter;
-                        }
-                      }}
-                      onRegisterFind={isActive ? registerFind : undefined}
-                      onFindCount={isActive ? reportFindCount : undefined}
-                      showPdfThumbnails={
-                        isActive &&
-                        file.format === "pdf" &&
-                        pdfPanel === "thumbnails" &&
-                        sidebarVisible
-                      }
-                      thumbHost={isActive ? thumbHost : null}
-                      onPdfExportCopy={isActive ? handlePdfExportCopy : undefined}
-                    />
-                  </div>
-                );
-              })
-            )}
-            {files.length > 0 && notice ? (
-              <p className="error shell-notice">{notice}</p>
-            ) : null}
+              >
+                {findOpen ? (
+                  <FindBar
+                    locale={locale}
+                    unsupported={findUnsupported}
+                    query={findQuery}
+                    count={findUnsupported ? null : findCount}
+                    inputRef={findInputRef}
+                    onQuery={setFindQuery}
+                    onClose={() => {
+                      setFindOpen(false);
+                      setFindQuery("");
+                    }}
+                    onNext={() => findControllerRef.current?.next()}
+                    onPrevious={() => findControllerRef.current?.previous()}
+                  />
+                ) : null}
+                {files.length === 0 ? (
+                  <p className="workspace-empty">
+                    {notice ?? t(locale, "noDocument")}
+                  </p>
+                ) : (
+                  files.map((file) => {
+                    const isActive = file.fileId === activeFileId;
+                    const tab = tabs.find(
+                      (item) => item.fileId === file.fileId,
+                    );
+                    const retain =
+                      file.format === "markdown" ||
+                      isActive ||
+                      Boolean(
+                        tab &&
+                        (tab.dirty ||
+                          tab.status === "conflict" ||
+                          tab.status === "error" ||
+                          tab.status === "saving"),
+                      );
+                    if (!retain) {
+                      return null;
+                    }
+                    return (
+                      <div
+                        key={file.fileId}
+                        className="engine-host-pane"
+                        hidden={!isActive}
+                      >
+                        <EngineHost
+                          file={file}
+                          isActive={isActive}
+                          locale={locale}
+                          reloadNonce={
+                            isActive
+                              ? reloadNonce
+                              : (useAppStore.getState().reloadNonce[
+                                  file.fileId
+                                ] ?? 0)
+                          }
+                          findQuery={findQuery}
+                          onOutlineChange={isActive ? reportOutline : undefined}
+                          onRegisterOutlineNavigator={
+                            isActive ? setOutlineNavigate : undefined
+                          }
+                          onRegisterSaveHandler={(handler) => {
+                            if (isActive) {
+                              saveHandlerRef.current = handler;
+                            }
+                          }}
+                          onRegisterMarkdownExport={(getter) => {
+                            if (isActive) {
+                              markdownExportRef.current = getter;
+                            }
+                          }}
+                          onRegisterBytesGetter={(getter) => {
+                            if (isActive) {
+                              bytesGetterRef.current = getter;
+                            }
+                          }}
+                          onRegisterFind={isActive ? registerFind : undefined}
+                          onFindCount={isActive ? reportFindCount : undefined}
+                          showPdfThumbnails={
+                            isActive &&
+                            file.format === "pdf" &&
+                            pdfPanel === "thumbnails" &&
+                            sidebarVisible
+                          }
+                          thumbHost={isActive ? thumbHost : null}
+                          onPdfExportCopy={
+                            isActive ? handlePdfExportCopy : undefined
+                          }
+                          onRegisterFormat={
+                            isActive ? registerFormat : undefined
+                          }
+                        />
+                      </div>
+                    );
+                  })
+                )}
+                {files.length > 0 && notice ? (
+                  <p className="error shell-notice">{notice}</p>
+                ) : null}
+              </div>
+            </main>
           </div>
-        </main>
+        </div>
       </div>
-      ) : null}
       {dragOver ? <DropOverlay locale={locale} /> : null}
       {focusMode && files.length > 0 ? (
         <button

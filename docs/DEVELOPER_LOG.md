@@ -4,6 +4,16 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ---
 
+## 2026-12-11 — 工作区外壳
+
+**文档：** [前端界面改造方案.md](./前端界面改造方案.md)「当前工作区」。
+
+**界面：** 40px 顶栏（Logo、侧栏开关、已打开文件、保存状态、打开、新建 Markdown/DOCX）。文件侧栏可拖宽度（180–480）并可收起，只放搜索、正在打开、最近文件和设置。大纲与 PDF 缩略图仍是独立列，从当前文件上的图标开关。Markdown 格式栏与 PDF 工具栏居中。设置分为通用、快捷键、关于，选中项为琥珀色。空状态在编辑区正中。开始页、标签栏、`+` 菜单不再挂载。
+
+**依赖：** `@milkdown/kit@7.23.1`（MIT）改为直接依赖，供 Markdown 格式命令使用。未改原子保存、指纹和冲突判定。
+
+---
+
 ## 2026-12-09 — macOS 应用图标（Dock，release）
 
 **文档：** [RELEASE_macOS.md](./RELEASE_macOS.md) §6。
@@ -42,6 +52,7 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 - [x] 人工验收 D2、D3–D8、D10、PDF 批注外链（2026-12-07，[M2_SIGNOFF.md](./M2_SIGNOFF.md)）
 - [ ] Apple signing / notarization + Tauri updater（对外分发前，见 RELEASE_macOS.md）
 - [x] 进入 M3 前的前端界面重构（2026-12-08 验收，见 [前端界面改造方案.md](./前端界面改造方案.md)）
+- [x] 工作区外壳：文件侧栏、顶栏多文件、设置三分栏（2026-12-11，见该方案「当前工作区」）
 - [ ] DOCX 混排提前换行（SuperDoc 整块换行；见 [DOCX_CJK_LAYOUT.md](./DOCX_CJK_LAYOUT.md)，2026-12-08 记录，未修）
 
 ### M1 — internal Alpha (macOS-first)

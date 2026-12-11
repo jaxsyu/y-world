@@ -1,23 +1,48 @@
 import { Crepe } from "@milkdown/crepe";
 import "@milkdown/crepe/theme/common/style.css";
 import "@milkdown/crepe/theme/frame.css";
+import { commandsCtx, editorViewCtx } from "@milkdown/kit/core";
+import {
+  bulletListSchema,
+  headingSchema,
+  inlineCodeSchema,
+  paragraphSchema,
+  setBlockTypeCommand,
+  toggleEmphasisCommand,
+  toggleInlineCodeCommand,
+  toggleLinkCommand,
+  toggleStrongCommand,
+  wrapInBlockTypeCommand,
+} from "@milkdown/kit/preset/commonmark";
 import { markdown as markdownLang } from "@codemirror/lang-markdown";
-import { syntaxHighlighting, defaultHighlightStyle } from "@codemirror/language";
+import {
+  syntaxHighlighting,
+  defaultHighlightStyle,
+} from "@codemirror/language";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { useEffect, useRef, useState } from "react";
-import type { Locale } from "@/app/i18n";
-import { t } from "@/app/i18n";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { OpenedFile, OutlineItem } from "@/core/document-engine";
+
+export type MarkdownFormatAction =
+  "heading" | "bold" | "italic" | "link" | "list" | "code";
+
+export type MarkdownEditorMode = "wysiwyg" | "source";
+
+export interface MarkdownFormatApi {
+  mode: MarkdownEditorMode;
+  setMode: (mode: MarkdownEditorMode) => void;
+  apply: (action: MarkdownFormatAction) => void;
+}
 
 interface MarkdownSpikeProps {
   file: OpenedFile;
-  locale: Locale;
   initialBody: string;
   onChange: (markdown: string) => void;
   onRegisterOutlineNavigator?: (
     handler: ((item: OutlineItem) => void) | null,
   ) => void;
+  onRegisterFormat?: (api: MarkdownFormatApi | null) => void;
 }
 
 const HEADING_LINE = /^(#{1,6})\s+(.+)$/;
@@ -37,14 +62,136 @@ function headingOffset(text: string, index: number): number | null {
   return null;
 }
 
-type EditorMode = "wysiwyg" | "source";
+function applyWysiwyg(crepe: Crepe, action: MarkdownFormatAction) {
+  crepe.editor.action((ctx) => {
+    const commands = ctx.get(commandsCtx);
+    const view = ctx.get(editorViewCtx);
+    if (action === "bold") {
+      commands.call(toggleStrongCommand.key);
+    } else if (action === "italic") {
+      commands.call(toggleEmphasisCommand.key);
+    } else if (action === "code") {
+      const { state } = view;
+      const markType = inlineCodeSchema.type(ctx);
+      if (state.selection.empty) {
+        const active =
+          state.storedMarks?.some((mark) => mark.type === markType) ||
+          state.selection.$from.marks().some((mark) => mark.type === markType);
+        view.dispatch(
+          active
+            ? state.tr.removeStoredMark(markType)
+            : state.tr.addStoredMark(markType.create()),
+        );
+      } else {
+        commands.call(toggleInlineCodeCommand.key);
+      }
+    } else if (action === "list") {
+      commands.call(wrapInBlockTypeCommand.key, {
+        nodeType: bulletListSchema.type(ctx),
+      });
+    } else if (action === "heading") {
+      const heading = headingSchema.type(ctx);
+      const isHeading = view.state.selection.$from.parent.type === heading;
+      if (isHeading) {
+        commands.call(setBlockTypeCommand.key, {
+          nodeType: paragraphSchema.type(ctx),
+        });
+      } else {
+        commands.call(setBlockTypeCommand.key, {
+          nodeType: heading,
+          attrs: { level: 2 },
+        });
+      }
+    } else {
+      commands.call(toggleLinkCommand.key, { href: "https://" });
+    }
+    view.focus();
+  });
+}
+
+function applySource(view: EditorView, action: MarkdownFormatAction) {
+  if (action === "heading") {
+    const line = view.state.doc.lineAt(view.state.selection.main.from);
+    const next = /^(#{1,6})\s+/.test(line.text)
+      ? line.text.replace(/^(#{1,6})\s+/, "")
+      : `## ${line.text}`;
+    view.dispatch({
+      changes: { from: line.from, to: line.to, insert: next },
+      selection: EditorSelection.cursor(line.from + next.length),
+    });
+    view.focus();
+    return;
+  }
+  if (action === "list") {
+    const { from, to } = view.state.selection.main;
+    const start = view.state.doc.lineAt(from).from;
+    const end = view.state.doc.lineAt(to).to;
+    const text = view.state.sliceDoc(start, end);
+    if (!text) {
+      view.dispatch({
+        changes: { from: start, to: end, insert: "- " },
+        selection: EditorSelection.cursor(start + 2),
+      });
+      view.focus();
+      return;
+    }
+    const lines = text.split("\n");
+    const listed = lines.every(
+      (line) => line.length === 0 || /^[-*]\s+/.test(line),
+    );
+    const next = lines
+      .map((line) => {
+        if (!line) {
+          return line;
+        }
+        return listed ? line.replace(/^[-*]\s+/, "") : `- ${line}`;
+      })
+      .join("\n");
+    view.dispatch({
+      changes: { from: start, to: end, insert: next },
+      selection: EditorSelection.cursor(start + next.length),
+    });
+    view.focus();
+    return;
+  }
+  const { from, to } = view.state.selection.main;
+  const selected = view.state.sliceDoc(from, to);
+  let before = "";
+  let after = "";
+  if (action === "bold") {
+    before = "**";
+    after = "**";
+  } else if (action === "italic") {
+    before = "*";
+    after = "*";
+  } else if (action === "code") {
+    if (selected.includes("\n")) {
+      before = "```\n";
+      after = "\n```";
+    } else {
+      before = "`";
+      after = "`";
+    }
+  } else {
+    before = "[";
+    after = "](https://)";
+  }
+  const insert = before + selected + after;
+  view.dispatch({
+    changes: { from, to, insert },
+    selection: EditorSelection.cursor(
+      selected ? from + insert.length : from + before.length,
+    ),
+  });
+  view.focus();
+}
 
 export function MarkdownSpike({
   file,
-  locale,
   initialBody,
   onChange,
   onRegisterOutlineNavigator,
+  onRegisterFormat,
 }: MarkdownSpikeProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const crepeRef = useRef<Crepe | null>(null);
@@ -52,7 +199,8 @@ export function MarkdownSpike({
   const sourceHostRef = useRef<HTMLDivElement>(null);
   const fileIdRef = useRef(file.fileId);
   const onChangeRef = useRef(onChange);
-  const [mode, setMode] = useState<EditorMode>("wysiwyg");
+  const crepeReadyRef = useRef(false);
+  const [mode, setMode] = useState<MarkdownEditorMode>("wysiwyg");
   const modeRef = useRef(mode);
   modeRef.current = mode;
 
@@ -82,7 +230,9 @@ export function MarkdownSpike({
         const scroller = sourceHostRef.current?.closest(".markdown-spike");
         if (coords && scroller instanceof HTMLElement) {
           const top =
-            coords.top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+            coords.top -
+            scroller.getBoundingClientRect().top +
+            scroller.scrollTop;
           scroller.scrollTo({ top: Math.max(0, top - 24) });
         }
         return;
@@ -110,10 +260,12 @@ export function MarkdownSpike({
       defaultValue: bodyForCrepe,
     });
     crepeRef.current = crepe;
+    crepeReadyRef.current = false;
     void crepe.create().then(() => {
-      if (fileIdRef.current !== openFileId) {
+      if (fileIdRef.current !== openFileId || crepeRef.current !== crepe) {
         return;
       }
+      crepeReadyRef.current = true;
       crepe.on((listener) => {
         listener.markdownUpdated((_ctx, next) => {
           if (fileIdRef.current !== openFileId) {
@@ -125,6 +277,7 @@ export function MarkdownSpike({
     });
 
     return () => {
+      crepeReadyRef.current = false;
       crepe.destroy();
       crepeRef.current = null;
       host.replaceChildren();
@@ -164,7 +317,7 @@ export function MarkdownSpike({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- remount source editor only on file/mode change
   }, [mode, file.fileId]);
 
-  const switchMode = async (next: EditorMode) => {
+  const switchMode = async (next: MarkdownEditorMode) => {
     if (next === mode) {
       return;
     }
@@ -176,33 +329,41 @@ export function MarkdownSpike({
     }
     setMode(next);
   };
+  const switchModeRef = useRef(switchMode);
+  switchModeRef.current = switchMode;
+
+  const applyFormat = useCallback((action: MarkdownFormatAction) => {
+    if (modeRef.current === "source" && sourceViewRef.current) {
+      applySource(sourceViewRef.current, action);
+      return;
+    }
+    const crepe = crepeRef.current;
+    if (!crepe || !crepeReadyRef.current) {
+      return;
+    }
+    try {
+      applyWysiwyg(crepe, action);
+    } catch {
+      /* editor is still starting */
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!onRegisterFormat) {
+      return;
+    }
+    onRegisterFormat({
+      mode,
+      setMode: (next) => {
+        void switchModeRef.current(next);
+      },
+      apply: applyFormat,
+    });
+    return () => onRegisterFormat(null);
+  }, [applyFormat, mode, onRegisterFormat]);
 
   return (
     <div className="markdown-spike" data-file-id={file.fileId}>
-      <div
-        className="shell-segment markdown-mode"
-        role="radiogroup"
-        aria-label={t(locale, "markdownWysiwyg")}
-      >
-        <button
-          type="button"
-          role="radio"
-          aria-checked={mode === "wysiwyg"}
-          className={mode === "wysiwyg" ? "is-selected" : ""}
-          onClick={() => void switchMode("wysiwyg")}
-        >
-          {t(locale, "markdownWysiwyg")}
-        </button>
-        <button
-          type="button"
-          role="radio"
-          aria-checked={mode === "source"}
-          className={mode === "source" ? "is-selected" : ""}
-          onClick={() => void switchMode("source")}
-        >
-          {t(locale, "markdownSource")}
-        </button>
-      </div>
       {mode === "wysiwyg" ? (
         <div ref={hostRef} className="crepe-host" />
       ) : (

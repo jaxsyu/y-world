@@ -12,6 +12,7 @@ interface DocumentSidebarProps {
   items: OutlineItem[];
   onItemClick: (item: OutlineItem) => void;
   thumbSlotRef: Ref<HTMLDivElement>;
+  onCollapse?: () => void;
 }
 
 export function DocumentSidebar({
@@ -22,35 +23,52 @@ export function DocumentSidebar({
   items,
   onItemClick,
   thumbSlotRef,
+  onCollapse,
 }: DocumentSidebarProps) {
   const showThumbs = format === "pdf" && panel === "thumbnails";
 
   return (
     <aside className="shell-sidebar">
-      {format === "pdf" ? (
-        <div className="shell-segment" role="radiogroup" aria-label={t(locale, "outline")}>
+      <div className="shell-side-head">
+        {format === "pdf" ? (
+          <div
+            className="shell-segment"
+            role="radiogroup"
+            aria-label={t(locale, "outline")}
+          >
+            <button
+              type="button"
+              role="radio"
+              aria-checked={panel === "outline"}
+              className={panel === "outline" ? "is-selected" : ""}
+              onClick={() => onPanel("outline")}
+            >
+              {t(locale, "outline")}
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={panel === "thumbnails"}
+              className={panel === "thumbnails" ? "is-selected" : ""}
+              onClick={() => onPanel("thumbnails")}
+            >
+              {t(locale, "pdfThumbnails")}
+            </button>
+          </div>
+        ) : (
+          <h2 className="shell-side-title">{t(locale, "outline")}</h2>
+        )}
+        {onCollapse ? (
           <button
             type="button"
-            role="radio"
-            aria-checked={panel === "outline"}
-            className={panel === "outline" ? "is-selected" : ""}
-            onClick={() => onPanel("outline")}
+            className="shell-side-collapse"
+            aria-label={t(locale, "sidebarHide")}
+            onClick={onCollapse}
           >
-            {t(locale, "outline")}
+            {t(locale, "outlineCollapse")}
           </button>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={panel === "thumbnails"}
-            className={panel === "thumbnails" ? "is-selected" : ""}
-            onClick={() => onPanel("thumbnails")}
-          >
-            {t(locale, "pdfThumbnails")}
-          </button>
-        </div>
-      ) : (
-        <h2 className="shell-side-title">{t(locale, "outline")}</h2>
-      )}
+        ) : null}
+      </div>
       {showThumbs ? (
         <div ref={thumbSlotRef} className="shell-thumb-slot" />
       ) : (

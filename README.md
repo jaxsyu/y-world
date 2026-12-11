@@ -14,7 +14,7 @@ A lightweight, local-first desktop document app for **macOS** and **Windows**. Y
 | M0 — technical validation & engineering base | **Done** (macOS; [sign-off](./docs/M0_SIGNOFF.md)) |
 | M1 — internal Alpha | **Done** (macOS, 2026-12-07; [sign-off](./docs/M1_SIGNOFF.md)) |
 | M2 — public Beta | **Functional sign-off** (macOS, 2026-12-07; [sign-off](./docs/M2_SIGNOFF.md)); signing/notarization and Windows not done |
-| Pre-M3 interface rebuild | **Accepted** (2026-12-08; [plan](./docs/前端界面改造方案.md)) |
+| Pre-M3 interface rebuild | **Accepted** (2026-12-08 shell; workspace layout 2026-12-11; [plan](./docs/前端界面改造方案.md)) |
 
 Product scope, architecture, and engineering rules are defined in [docs/Yworld_项目开发说明.md](./docs/Yworld_项目开发说明.md) (Chinese; authoritative for now).
 
