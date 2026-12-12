@@ -146,10 +146,16 @@ pub fn write_recovery_snapshot(
         .sessions
         .path_for_session(&file_id)
         .map_err(|e| e.to_string())?;
-    state
+    // One live snapshot per file. Older copies are crash leftovers, not a history.
+    let _ = state.recovery.remove_snapshots_for_file(&file_id);
+    let meta = state
         .recovery
         .write_snapshot(&file_id, &path, &bytes, edit_generation)
         .map_err(|e| e.to_string())?;
+    // Close can win the race: the user already discarded, so do not leave a snapshot.
+    if state.sessions.path_for_session(&file_id).is_err() {
+        let _ = state.recovery.remove_snapshot(&meta.snapshot_id);
+    }
     Ok(())
 }
 
@@ -219,10 +225,11 @@ pub fn blank_docx_template() -> Vec<u8> {
 
 #[tauri::command]
 pub fn close_file_session(state: State<'_, AppState>, file_id: String) -> Result<(), String> {
-    state
-        .sessions
-        .close_session(&file_id)
-        .map_err(|e| e.to_string())
+    let closed = state.sessions.close_session(&file_id);
+    // Intentional close (including "don't save") drops recovery data.
+    // A crash never reaches this command, so those snapshots stay.
+    let _ = state.recovery.remove_snapshots_for_file(&file_id);
+    closed.map_err(|e| e.to_string())
 }
 
 #[tauri::command]

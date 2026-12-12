@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 import { Crepe } from "@milkdown/crepe";
+import { setCodeMirrorTheme } from "@milkdown/crepe/feature/code-mirror";
+import { oneDark } from "@codemirror/theme-one-dark";
 import { editorViewCtx, nodeViewCtx } from "@milkdown/kit/core";
 import { listenerConfigCtx } from "@milkdown/kit/plugin/listener";
 import { undo } from "@milkdown/kit/prose/history";
@@ -159,5 +161,19 @@ describe("crepe editing session", () => {
     expect(hostOf("flowchart")?.classList.contains("hidden")).toBe(true);
     expect(hostOf("mc^2")?.classList.contains("hidden")).toBe(true);
     expect(crepe.getMarkdown()).toBe(original);
+  });
+
+  it("switches the code block theme without changing markdown or dirty state", async () => {
+    const original = "```ts\nconst answer = 42;\n```\n";
+    const crepe = await mount(original);
+    let state = loadMarkdown(original);
+    crepe.editor.action(setCodeMirrorTheme(oneDark));
+    state = applyMarkdownUpdate(state, crepe.getMarkdown());
+    expect(crepe.getMarkdown()).toBe(original);
+    expect(state.dirty).toBe(false);
+    crepe.editor.action(setCodeMirrorTheme([]));
+    state = applyMarkdownUpdate(state, crepe.getMarkdown());
+    expect(crepe.getMarkdown()).toBe(original);
+    expect(state.dirty).toBe(false);
   });
 });

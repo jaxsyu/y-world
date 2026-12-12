@@ -32,6 +32,7 @@ import {
 import {
   MarkdownSpike,
   type MarkdownFormatApi,
+  type MarkdownResolvedTheme,
 } from "@/features/markdown/markdown-engine";
 import type { DocxEngineHandle } from "@/features/docx/docx-engine";
 import { isDocxEditingAllowed } from "@/features/docx/edit-policy";
@@ -55,6 +56,7 @@ interface EngineHostProps {
   file: OpenedFile;
   isActive?: boolean;
   locale: Locale;
+  resolvedTheme: MarkdownResolvedTheme;
   findQuery: string;
   reloadNonce?: number;
   onOutlineChange?: (items: OutlineItem[]) => void;
@@ -80,6 +82,7 @@ export function EngineHost({
   file,
   isActive = true,
   locale,
+  resolvedTheme,
   findQuery,
   reloadNonce = 0,
   onOutlineChange,
@@ -354,7 +357,7 @@ export function EngineHost({
   ]);
 
   useEffect(() => {
-    if (!isActive || (file.format !== "markdown" && file.format !== "docx")) {
+    if (file.format !== "markdown" && file.format !== "docx") {
       return;
     }
     const handler = async () => {
@@ -369,7 +372,7 @@ export function EngineHost({
     };
     onRegisterSaveHandler?.(handler);
     return () => onRegisterSaveHandler?.(null);
-  }, [file.format, isActive, onRegisterSaveHandler, saveDocx, saveMarkdown]);
+  }, [file.format, onRegisterSaveHandler, saveDocx, saveMarkdown]);
 
   useEffect(() => {
     if (!isActive || file.format !== "markdown") {
@@ -442,6 +445,7 @@ export function EngineHost({
           key={file.fileId}
           file={file}
           locale={locale}
+          resolvedTheme={resolvedTheme}
           initialBody={markdownBody}
           onRegisterReader={(reader) => {
             readMarkdownRef.current = reader;

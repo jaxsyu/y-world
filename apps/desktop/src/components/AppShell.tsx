@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { tabNeedsCloseConfirmation } from "@/app/close-tab";
 import {
   applyTheme,
   loadThemeMode,
   saveThemeMode,
+  useResolvedTheme,
   type ThemeMode,
 } from "@/app/theme";
 import { loadLocale, saveLocale, t, type Locale } from "@/app/i18n";
@@ -37,6 +39,7 @@ import { splitFrontMatter } from "@/core/markdown-front-matter";
 import { dropMarkdownTabState } from "@/core/markdown-tab-cache";
 import type { MarkdownFormatApi } from "@/features/markdown/markdown-engine";
 import { EngineHost } from "./EngineHost";
+import { UnsavedCloseDialog } from "./UnsavedCloseDialog";
 import { FileServicePanel } from "./FileServicePanel";
 import { SettingsDialog } from "./SettingsDialog";
 import { CommandPalette, type CommandAction } from "./CommandPalette";
@@ -151,6 +154,7 @@ export function AppShell() {
 
   const [locale, setLocale] = useState<Locale>(() => loadLocale());
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => loadThemeMode());
+  const resolvedTheme = useResolvedTheme(themeMode);
   const [recents, setRecents] = useState<RecentEntryDto[]>([]);
   const [recoveryItems, setRecoveryItems] = useState<RecoveryListing[] | null>(
     null,
@@ -176,7 +180,11 @@ export function AppShell() {
   const [findCount, setFindCount] = useState<FindCount | null>(null);
   const [thumbHost, setThumbHost] = useState<HTMLDivElement | null>(null);
 
-  const saveHandlerRef = useRef<(() => Promise<boolean>) | null>(null);
+  const saveHandlersRef = useRef(new Map<string, () => Promise<boolean>>());
+  const [pendingCloseId, setPendingCloseId] = useState<string | null>(null);
+  const [closeSaveBusy, setCloseSaveBusy] = useState(false);
+  const closeSaveBusyRef = useRef(false);
+  const pendingCloseIdRef = useRef<string | null>(null);
   const bytesGetterRef = useRef<(() => Promise<Uint8Array | null>) | null>(
     null,
   );
@@ -385,16 +393,77 @@ export function AppShell() {
     })();
   }, [openPaths, refreshRecents]);
 
-  const handleCloseTabRef = useRef<(fileId: string) => Promise<void>>(
-    async () => {},
-  );
-  handleCloseTabRef.current = async (fileId: string) => {
+  const finishCloseTab = async (fileId: string) => {
     closeTab(fileId);
     try {
       await closeFileSession(fileId);
     } catch {
       /* session may already be closed */
     }
+  };
+
+  const handleCloseTabRef = useRef<(fileId: string) => Promise<void>>(
+    async () => {},
+  );
+  handleCloseTabRef.current = async (fileId: string) => {
+    if (pendingCloseIdRef.current) {
+      return;
+    }
+    const tab = useAppStore
+      .getState()
+      .tabs.find((item) => item.fileId === fileId);
+    if (tab && tabNeedsCloseConfirmation(tab)) {
+      pendingCloseIdRef.current = fileId;
+      setPendingCloseId(fileId);
+      setCloseSaveBusy(false);
+      return;
+    }
+    await finishCloseTab(fileId);
+  };
+
+  const cancelPendingClose = () => {
+    if (closeSaveBusyRef.current) {
+      return;
+    }
+    pendingCloseIdRef.current = null;
+    setPendingCloseId(null);
+  };
+
+  const discardPendingClose = () => {
+    const fileId = pendingCloseIdRef.current;
+    if (!fileId || closeSaveBusyRef.current) {
+      return;
+    }
+    pendingCloseIdRef.current = null;
+    setPendingCloseId(null);
+    void finishCloseTab(fileId);
+  };
+
+  const savePendingClose = () => {
+    const fileId = pendingCloseIdRef.current;
+    if (!fileId || closeSaveBusyRef.current) {
+      return;
+    }
+    closeSaveBusyRef.current = true;
+    setCloseSaveBusy(true);
+    void (async () => {
+      let saved = false;
+      try {
+        saved = await (saveHandlersRef.current.get(fileId)?.() ??
+          Promise.resolve(false));
+      } finally {
+        closeSaveBusyRef.current = false;
+        setCloseSaveBusy(false);
+      }
+      const tab = useAppStore
+        .getState()
+        .tabs.find((item) => item.fileId === fileId);
+      if (saved && tab && !tabNeedsCloseConfirmation(tab)) {
+        pendingCloseIdRef.current = null;
+        setPendingCloseId(null);
+        await finishCloseTab(fileId);
+      }
+    })();
   };
 
   const noteFor = (fileId: string, message: string) => {
@@ -578,7 +647,12 @@ export function AppShell() {
       {
         id: "save",
         label: t(locale, "save"),
-        run: () => void saveHandlerRef.current?.(),
+        run: () => {
+          const id = useAppStore.getState().activeFileId;
+          if (id) {
+            void saveHandlersRef.current.get(id)?.();
+          }
+        },
       },
       {
         id: "find",
@@ -762,7 +836,10 @@ export function AppShell() {
       } else if (key === "s") {
         event.preventDefault();
         event.stopPropagation();
-        void saveHandlerRef.current?.();
+        const id = useAppStore.getState().activeFileId;
+        if (id) {
+          void saveHandlersRef.current.get(id)?.();
+        }
       } else if (key === "w" && useAppStore.getState().activeFileId) {
         event.preventDefault();
         event.stopPropagation();
@@ -897,7 +974,11 @@ export function AppShell() {
               onReload={() => void reloadActive()}
               onSaveAs={() => void saveAsActive()}
               onKeep={() => collapseBanner(activeFileId)}
-              onRetry={() => void saveHandlerRef.current?.()}
+              onRetry={() => {
+                if (activeFileId) {
+                  void saveHandlersRef.current.get(activeFileId)?.();
+                }
+              }}
             />
           ) : null}
           <div className="shell-body">
@@ -975,6 +1056,7 @@ export function AppShell() {
                           file={file}
                           isActive={isActive}
                           locale={locale}
+                          resolvedTheme={resolvedTheme}
                           reloadNonce={
                             isActive
                               ? reloadNonce
@@ -988,8 +1070,10 @@ export function AppShell() {
                             isActive ? setOutlineNavigate : undefined
                           }
                           onRegisterSaveHandler={(handler) => {
-                            if (isActive) {
-                              saveHandlerRef.current = handler;
+                            if (handler) {
+                              saveHandlersRef.current.set(file.fileId, handler);
+                            } else {
+                              saveHandlersRef.current.delete(file.fileId);
                             }
                           }}
                           onRegisterMarkdownExport={(getter) => {
@@ -1070,6 +1154,19 @@ export function AppShell() {
             <FileServicePanel locale={locale} />
           </div>
         </div>
+      ) : null}
+      {pendingCloseId ? (
+        <UnsavedCloseDialog
+          locale={locale}
+          displayName={
+            files.find((file) => file.fileId === pendingCloseId)?.displayName ??
+            ""
+          }
+          busy={closeSaveBusy}
+          onSave={savePendingClose}
+          onDiscard={discardPendingClose}
+          onCancel={cancelPendingClose}
+        />
       ) : null}
       {recoveryItems ? (
         <RecoveryModal

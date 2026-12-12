@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 export type ThemeMode = "light" | "dark" | "system";
@@ -31,6 +32,23 @@ export function resolveTheme(mode: ThemeMode): "light" | "dark" {
   return window.matchMedia("(prefers-color-scheme: dark)").matches
     ? "dark"
     : "light";
+}
+
+export function useResolvedTheme(mode: ThemeMode): "light" | "dark" {
+  const [resolved, setResolved] = useState<"light" | "dark">(() =>
+    resolveTheme(mode),
+  );
+  useEffect(() => {
+    const update = () => setResolved(resolveTheme(mode));
+    update();
+    if (mode !== "system") {
+      return;
+    }
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, [mode]);
+  return resolved;
 }
 
 export function applyTheme(mode: ThemeMode): "light" | "dark" {

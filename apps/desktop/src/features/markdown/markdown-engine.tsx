@@ -1,6 +1,7 @@
 import { Crepe } from "@milkdown/crepe";
-import "@milkdown/crepe/theme/common/style.css";
-import "@milkdown/crepe/theme/frame.css";
+import { setCodeMirrorTheme } from "@milkdown/crepe/feature/code-mirror";
+import { oneDark } from "@codemirror/theme-one-dark";
+import "@/features/markdown/markdown-crepe-theme.css";
 import { commandsCtx, editorViewCtx, nodeViewCtx } from "@milkdown/kit/core";
 import { listenerConfigCtx, listenerCtx } from "@milkdown/kit/plugin/listener";
 import {
@@ -27,12 +28,18 @@ import {
   defaultHighlightStyle,
   indentOnInput,
 } from "@codemirror/language";
-import { EditorSelection, EditorState } from "@codemirror/state";
+import {
+  Compartment,
+  EditorSelection,
+  EditorState,
+  type Extension,
+} from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Locale } from "@/app/i18n";
 import { t } from "@/app/i18n";
 import type { OpenedFile, OutlineItem } from "@/core/document-engine";
+import { markdownHeadingOffset } from "@/core/markdown-front-matter";
 import { footnoteTooltipPlugin } from "@/features/markdown/footnote-tooltip";
 import { htmlInlinePlugin } from "@/features/markdown/html-inline-decorations";
 import { htmlMergePlugin } from "@/features/markdown/html-merge";
@@ -54,6 +61,24 @@ export type MarkdownFormatAction =
 
 export type MarkdownEditorMode = "wysiwyg" | "source";
 
+export type MarkdownResolvedTheme = "light" | "dark";
+
+function codeMirrorTheme(theme: MarkdownResolvedTheme): Extension {
+  return theme === "dark" ? oneDark : [];
+}
+
+function sourceHighlight(theme: MarkdownResolvedTheme): Extension {
+  return theme === "dark" ? oneDark : syntaxHighlighting(defaultHighlightStyle);
+}
+
+function applyCrepeCodeTheme(crepe: Crepe, theme: MarkdownResolvedTheme) {
+  try {
+    crepe.editor.action(setCodeMirrorTheme(codeMirrorTheme(theme)));
+  } catch {
+    /* editor is still starting */
+  }
+}
+
 export interface MarkdownFormatApi {
   mode: MarkdownEditorMode;
   setMode: (mode: MarkdownEditorMode) => void;
@@ -63,6 +88,7 @@ export interface MarkdownFormatApi {
 interface MarkdownSpikeProps {
   file: OpenedFile;
   locale: Locale;
+  resolvedTheme: MarkdownResolvedTheme;
   initialBody: string;
   onChange: (
     markdown: string,
@@ -75,21 +101,14 @@ interface MarkdownSpikeProps {
   onRegisterFormat?: (api: MarkdownFormatApi | null) => void;
 }
 
-const HEADING_LINE = /^(#{1,6})\s+(.+)$/;
-
-function headingOffset(text: string, index: number): number | null {
-  let seen = 0;
-  let pos = 0;
-  for (const line of text.split("\n")) {
-    if (HEADING_LINE.test(line.trim())) {
-      if (seen === index) {
-        return pos;
-      }
-      seen += 1;
-    }
-    pos += line.length + 1;
-  }
-  return null;
+/** Markdown ATX headings only. Headings inside rendered HTML are not outline entries. */
+export function markdownOutlineHeading(
+  root: ParentNode,
+  index: number,
+): Element | undefined {
+  return [...root.querySelectorAll("h1, h2, h3, h4, h5, h6")].filter(
+    (node) => node.closest(".yw-html") == null,
+  )[index];
 }
 
 function applyWysiwyg(crepe: Crepe, action: MarkdownFormatAction) {
@@ -219,6 +238,7 @@ function applySource(view: EditorView, action: MarkdownFormatAction) {
 export function MarkdownSpike({
   file,
   locale,
+  resolvedTheme,
   initialBody,
   onChange,
   onRegisterReader,
@@ -232,7 +252,10 @@ export function MarkdownSpike({
   const fileIdRef = useRef(file.fileId);
   const onChangeRef = useRef(onChange);
   const crepeReadyRef = useRef(false);
+  const resolvedThemeRef = useRef(resolvedTheme);
+  const sourceThemeCompartmentRef = useRef(new Compartment());
   const [mode, setMode] = useState<MarkdownEditorMode>("wysiwyg");
+  resolvedThemeRef.current = resolvedTheme;
   const modeRef = useRef(mode);
   modeRef.current = mode;
 
@@ -250,7 +273,7 @@ export function MarkdownSpike({
       }
       if (modeRef.current === "source" && sourceViewRef.current) {
         const view = sourceViewRef.current;
-        const offset = headingOffset(view.state.doc.toString(), index);
+        const offset = markdownHeadingOffset(view.state.doc.toString(), index);
         if (offset == null) {
           return;
         }
@@ -269,9 +292,9 @@ export function MarkdownSpike({
         }
         return;
       }
-      const heading = hostRef.current?.querySelectorAll(
-        "h1, h2, h3, h4, h5, h6",
-      )[index];
+      const heading = hostRef.current
+        ? markdownOutlineHeading(hostRef.current, index)
+        : undefined;
       heading?.scrollIntoView({ block: "start" });
     });
     return () => onRegisterOutlineNavigator(null);
@@ -305,6 +328,7 @@ export function MarkdownSpike({
           previewOnlyByDefault: true,
           previewLabel: t(locale, "codePreview"),
           previewLoading: t(locale, "mermaidLoading"),
+          theme: codeMirrorTheme(resolvedThemeRef.current),
           previewToggleText: (previewOnly) =>
             previewOnly ? t(locale, "codeEdit") : t(locale, "codePreview"),
           renderPreview: (language, content, applyPreview) =>
@@ -370,6 +394,7 @@ export function MarkdownSpike({
         return;
       }
       crepeReadyRef.current = true;
+      applyCrepeCodeTheme(crepe, resolvedThemeRef.current);
     });
 
     return () => {
@@ -420,7 +445,9 @@ export function MarkdownSpike({
           ...defaultKeymap,
         ]),
         markdownLang(),
-        syntaxHighlighting(defaultHighlightStyle),
+        sourceThemeCompartmentRef.current.of(
+          sourceHighlight(resolvedThemeRef.current),
+        ),
         indentOnInput(),
         EditorView.lineWrapping,
       ],
@@ -443,6 +470,25 @@ export function MarkdownSpike({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- remount source editor only on file/mode change
   }, [mode, file.fileId]);
+
+  useEffect(() => {
+    if (mode === "wysiwyg") {
+      const crepe = crepeRef.current;
+      if (crepe && crepeReadyRef.current) {
+        applyCrepeCodeTheme(crepe, resolvedTheme);
+      }
+      return;
+    }
+    const view = sourceViewRef.current;
+    if (!view) {
+      return;
+    }
+    view.dispatch({
+      effects: sourceThemeCompartmentRef.current.reconfigure(
+        sourceHighlight(resolvedTheme),
+      ),
+    });
+  }, [mode, resolvedTheme]);
 
   const switchMode = async (next: MarkdownEditorMode) => {
     if (next === mode) {

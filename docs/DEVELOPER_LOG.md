@@ -4,6 +4,36 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ---
 
+## 2026-12-13 — 编辑器主题、关闭确认、大纲与恢复快照
+
+**文档：** [Yworld_项目开发说明.md](./Yworld_项目开发说明.md)「Markdown」「备份与恢复」；根目录 [会话延续.md](../会话延续.md)。
+
+**主题**
+
+- 浅色用 Milkdown 7.25 官方 Crepe 调色板（`theme/classic.css`），深色用 Crepe Dark（`theme/classic-dark.css`）。组件样式只引一次 `theme/common`。两套变量按 `[data-theme]` 写在 `.markdown-spike .milkdown` 上，避免同时导入后后者盖住前者。
+- 切换主题不重建 Crepe。代码块用 `setCodeMirrorTheme`：深色为 One Dark，浅色去掉主题。源码模式用 CodeMirror compartment 做同样切换。
+- 文件侧栏颜色以前写在 `:root`，浅色模式也是深色。现已拆进浅色和深色令牌。
+- 直接依赖 `@codemirror/theme-one-dark@6.1.3`（MIT）。Crepe 本来就依赖它，这里只是让应用自己能引用 `oneDark`。
+
+**关闭**
+
+- 已保存的标签直接关闭。未保存，或状态为冲突、失败、正在保存时，先问保存、不保存或取消。保存失败则标签留着。非当前标签也能保存后再关。
+
+**大纲**
+
+- 围栏代码（`` ``` `` / `~~~`）里的 `#` 注释，以及四空格缩进代码，不再当成标题。
+- 跳转只数 Markdown 标题。`.yw-html` 里渲染出来的 `h1`–`h6`（例如第 6 节的「HTML 容器测试」）不占序号，避免从下一节起全部点偏。
+
+**快照**
+
+- 每个文件只留最新一份恢复快照。
+- 保存成功后仍会删掉该文件的快照。用户关闭会话时也会删，包括选择不保存。写快照若和关闭撞上，会话已经不在就丢掉刚写下的那份。
+- 进程在执行关闭命令之前退出时，快照留到下次启动。
+
+**验证：** `pnpm exec tsc --noEmit` 通过。Vitest 跑过 `markdown-front-matter`、`markdown-outline-heading`、`markdown-crepe`、`close-tab`、`markdown-dirty`。`cargo test --lib recovery` 3 项通过。浏览器里核对了浅色和深色侧栏，以及 Crepe / Crepe Dark 变量。大纲点选和「不保存」后的下次启动，要在 Tauri 窗口里再看一次。
+
+---
+
 ## 2026-12-12 — HTML 表格、音视频与引用显示
 
 **文档：** [Yworld_项目开发说明.md](./Yworld_项目开发说明.md)「Markdown」；根目录 [会话延续.md](../会话延续.md)。
