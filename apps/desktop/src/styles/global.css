@@ -1247,10 +1247,15 @@ button {
   min-height: 48px;
 }
 
-.crepe-host span[data-type="html"]:not(.yw-html):not(.yw-html-tag) {
+.crepe-host span[data-type="html"]:not(.yw-html):not(.yw-html-tag):not(.yw-link-def) {
   white-space: pre-wrap;
   font-family: ui-monospace, SFMono-Regular, monospace;
   font-size: 0.92em;
+}
+
+.crepe-host .yw-link-def {
+  white-space: pre-wrap;
+  color: #3d5a80;
 }
 
 .crepe-host .yw-html-tag {
@@ -1266,9 +1271,65 @@ button {
 .crepe-host .yw-html:has(> details),
 .crepe-host .yw-html:has(> video),
 .crepe-host .yw-html:has(> audio),
-.crepe-host .yw-html:has(> iframe) {
+.crepe-host .yw-html:has(> iframe),
+.crepe-host .yw-html:has(> table) {
   display: block;
   margin: 0.6em 0;
+}
+
+.crepe-host .yw-html:has(> img:only-child) {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0.6em auto;
+}
+
+.crepe-host .yw-html img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.crepe-host .yw-html table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.crepe-host .yw-html th,
+.crepe-host .yw-html td {
+  border: 1px solid #d6d3d1;
+  padding: 6px 10px;
+  vertical-align: top;
+}
+
+.crepe-host .yw-html th {
+  background: #f6f1ea;
+}
+
+.crepe-host sup.yw-footnote-ref {
+  position: relative;
+  cursor: help;
+  color: #3d5a80;
+}
+
+.crepe-host sup.yw-footnote-ref:hover::after {
+  content: attr(data-footnote);
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  z-index: 20;
+  width: max-content;
+  max-width: 320px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #1c1917;
+  color: #faf7f2;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  text-align: left;
+  pointer-events: none;
 }
 
 .crepe-host .yw-html-mark {
@@ -1301,9 +1362,15 @@ button {
 }
 
 .crepe-host .yw-html video,
-.crepe-host .yw-html audio,
 .crepe-host .yw-html iframe {
+  display: block;
   max-width: 100%;
+  height: auto;
+}
+
+.crepe-host .yw-html audio {
+  display: block;
+  width: min(100%, 420px);
 }
 
 .crepe-host .milkdown-code-block.yw-mermaid-side {

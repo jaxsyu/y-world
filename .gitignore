@@ -25,3 +25,6 @@ fixtures/自选项目模板-240603.docx
 
 # Local Markdown compatibility samples
 tests/
+
+# Local UI prototype, not part of the app
+design-reference/

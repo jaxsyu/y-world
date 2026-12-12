@@ -86,6 +86,13 @@ describe("safe html fragments", () => {
     expect(details?.fragment.querySelector("summary")?.textContent).toBe(
       "展开",
     );
+
+    const table = buildSafeHtml(
+      "<table><thead><tr><th>列 A</th><th colspan=\"2\">列 B</th></tr></thead><tbody><tr><td>内容 A1</td><td>内容 B1</td></tr></tbody></table>",
+    );
+    expect(table?.fragment.querySelector("th")?.textContent).toBe("列 A");
+    expect(table?.fragment.querySelector("th[colspan='2']")).not.toBeNull();
+    expect(table?.fragment.querySelector("td")?.textContent).toBe("内容 A1");
   });
 
   it("keeps unsafe or unsupported html as source", () => {
@@ -95,7 +102,9 @@ describe("safe html fragments", () => {
       buildSafeHtml('<iframe src="javascript:alert(1)"></iframe>'),
     ).toBeNull();
     expect(buildSafeHtml('<img src="javascript:alert(1)" alt="x">')).toBeNull();
-    expect(buildSafeHtml("<table><tr><td>A</td></tr></table>")).toBeNull();
+    expect(
+      buildSafeHtml('<table onclick="alert(1)"><tr><td>A</td></tr></table>'),
+    ).toBeNull();
     expect(buildSafeHtml("<!-- Yworld source-fidelity marker -->")).toBeNull();
     expect(readInlineHtmlTag('<span onclick="alert(1)">')).toEqual({
       role: "unsafe",

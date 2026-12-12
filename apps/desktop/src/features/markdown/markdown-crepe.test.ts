@@ -4,7 +4,7 @@ import { editorViewCtx, nodeViewCtx } from "@milkdown/kit/core";
 import { listenerConfigCtx } from "@milkdown/kit/plugin/listener";
 import { undo } from "@milkdown/kit/prose/history";
 import { TextSelection } from "@milkdown/kit/prose/state";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { looseImagePlugin } from "./loose-image";
 import {
   applyMarkdownUpdate,
@@ -104,5 +104,60 @@ describe("crepe editing session", () => {
     expect(firstState.dirty).toBe(true);
     expect(second.getMarkdown()).toBe("# 二\n");
     expect(secondState.dirty).toBe(false);
+  });
+
+  it("opens mermaid and latex blocks in preview and leaves other code visible", async () => {
+    Object.defineProperty(document, "compatMode", {
+      configurable: true,
+      get: () => "CSS1Compat",
+    });
+    class ImmediateObserver {
+      constructor(private readonly callback: IntersectionObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ isIntersecting: true, target } as IntersectionObserverEntry],
+          this as unknown as IntersectionObserver,
+        );
+      }
+      unobserve() {}
+      disconnect() {}
+      takeRecords() {
+        return [];
+      }
+      readonly root = null;
+      readonly rootMargin = "";
+      readonly thresholds = [];
+    }
+    vi.stubGlobal("IntersectionObserver", ImmediateObserver);
+    const root = document.createElement("div");
+    document.body.append(root);
+    const original =
+      "```ts\nconst answer = 42;\n```\n\n```mermaid\nflowchart TD\n    A-->B\n```\n\n```latex\nE = mc^2\n```\n";
+    const crepe = new Crepe({
+      root,
+      defaultValue: original,
+      preserveSource: true,
+      features: { [Crepe.Feature.AI]: false },
+      featureConfigs: {
+        [Crepe.Feature.CodeMirror]: {
+          previewOnlyByDefault: true,
+          renderPreview: (language: string) =>
+            language.toLowerCase() === "mermaid" ? "<p>diagram</p>" : null,
+        },
+      },
+    });
+    editors.push(crepe);
+    await crepe.create();
+    const blocks = [...root.querySelectorAll(".milkdown-code-block")];
+    const hostOf = (language: string) => {
+      const block = blocks.find((node) =>
+        node.textContent?.toLowerCase().includes(language),
+      );
+      return block?.querySelector(".codemirror-host");
+    };
+    expect(hostOf("const")?.classList.contains("hidden")).toBe(false);
+    expect(hostOf("flowchart")?.classList.contains("hidden")).toBe(true);
+    expect(hostOf("mc^2")?.classList.contains("hidden")).toBe(true);
+    expect(crepe.getMarkdown()).toBe(original);
   });
 });

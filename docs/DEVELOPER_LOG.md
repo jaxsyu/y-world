@@ -4,6 +4,23 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ---
 
+## 2026-12-12 — HTML 表格、音视频与引用显示
+
+**文档：** [Yworld_项目开发说明.md](./Yworld_项目开发说明.md)「Markdown」；根目录 [会话延续.md](../会话延续.md)。
+
+**行为**
+
+- HTML `table` 进入白名单，连同 `thead`、`tbody`、`tr`、`th`、`td` 等结构一起渲染。`script` 和事件属性仍整段保持源码。
+- 带后备文字的 `audio` / `video` 会被 CommonMark 拆成开标签、文字、闭标签。显示前把它们拼回一个片段，再走原来的地址解析。Markdown 里的相对路径不变。
+- 单独成段的 HTML `img` 在版心内居中，显示地址仍不写回原文。
+- Mermaid 和块级 LaTeX 打开时默认只显示预览。普通代码块没有预览，仍显示源码。
+- 链接引用定义在原位置可见。脚注引用悬停时显示脚注正文。
+- 两空格硬换行的所见即所得显示本次不改。源码模式里的两个空格本来就在。
+
+**验证：** 在 `apps/desktop` 执行 `pnpm exec vitest run src/features/markdown`，37 项通过；`pnpm exec tsc --noEmit` 通过。未启动 Tauri 窗口。
+
+---
+
 ## 2026-12-12 — Markdown 编辑器
 
 **文档：** [Yworld_项目开发说明.md](./Yworld_项目开发说明.md)「Markdown」；[前端界面改造方案.md](./前端界面改造方案.md) 格式栏依赖版本。

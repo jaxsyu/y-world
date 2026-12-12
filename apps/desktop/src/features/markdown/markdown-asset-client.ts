@@ -1,5 +1,6 @@
 import type { NodeViewConstructor } from "@milkdown/kit/prose/view";
 import { buildSafeHtml } from "@/features/markdown/html-policy";
+import { isVisibleLinkDefinition } from "@/features/markdown/link-definition";
 import {
   classifyMarkdownAsset,
   imageErrorDataUrl,
@@ -57,6 +58,9 @@ export function htmlNodeView(
     const built = buildSafeHtml(value);
     if (!built) {
       dom.textContent = value;
+      if (isVisibleLinkDefinition(value)) {
+        dom.classList.add("yw-link-def");
+      }
       return { dom, ignoreMutation: () => true };
     }
     dom.className = "yw-html";

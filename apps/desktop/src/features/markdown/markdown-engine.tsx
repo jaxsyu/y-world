@@ -33,7 +33,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Locale } from "@/app/i18n";
 import { t } from "@/app/i18n";
 import type { OpenedFile, OutlineItem } from "@/core/document-engine";
+import { footnoteTooltipPlugin } from "@/features/markdown/footnote-tooltip";
 import { htmlInlinePlugin } from "@/features/markdown/html-inline-decorations";
+import { htmlMergePlugin } from "@/features/markdown/html-merge";
+import { linkDefinitionPlugin } from "@/features/markdown/link-definition";
 import {
   htmlNodeView,
   resolveMarkdownImageSrc,
@@ -299,6 +302,7 @@ export function MarkdownSpike({
         },
         [Crepe.Feature.CodeMirror]: {
           copyText: t(locale, "codeCopy"),
+          previewOnlyByDefault: true,
           previewLabel: t(locale, "codePreview"),
           previewLoading: t(locale, "mermaidLoading"),
           previewToggleText: (previewOnly) =>
@@ -325,6 +329,9 @@ export function MarkdownSpike({
     const unbindMermaid = bindMermaidChrome(host);
     crepe.editor
       .use(looseImagePlugin)
+      .use(htmlMergePlugin)
+      .use(linkDefinitionPlugin)
+      .use(footnoteTooltipPlugin)
       .use(htmlInlinePlugin)
       .config((ctx) => {
         ctx.update(listenerConfigCtx, (value) => ({ ...value, debounce: 0 }));

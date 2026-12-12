@@ -90,6 +90,10 @@ describe("committed html and mermaid fixture", () => {
     expect(joinFrontMatter(split.frontMatter, body)).toBe(raw);
     expect(body).toContain("<span");
     expect(body).toContain("<video");
+    expect(body).toContain("<audio");
+    expect(body).toContain("<table>");
+    expect(body).toContain('[yworld-home]: https://example.com "Yworld test link"');
+    expect(body).toContain("[^note]: 这是脚注内容。");
     expect(body).toContain("```mermaid");
     expect(body).toContain("flowchart TD");
   });

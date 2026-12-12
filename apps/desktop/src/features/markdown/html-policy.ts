@@ -14,6 +14,16 @@ const ALLOWED_TAGS = new Set([
   "audio",
   "iframe",
   "img",
+  "table",
+  "thead",
+  "tbody",
+  "tfoot",
+  "tr",
+  "th",
+  "td",
+  "caption",
+  "colgroup",
+  "col",
   "p",
   "h1",
   "h2",
@@ -334,6 +344,13 @@ function rebuildNode(node: Node, media: SafeHtmlMedia[]): Node {
   copyCommonAttributes(node, el);
   if (tag === "img" || tag === "video" || tag === "audio") {
     copyMedia(node, el as HTMLImageElement, tag, media);
+  } else if (tag === "td" || tag === "th") {
+    copyCell(node, el);
+  } else if (tag === "col" || tag === "colgroup") {
+    const span = numericAttr(node.getAttribute("span"));
+    if (span) {
+      el.setAttribute("span", span);
+    }
   } else if (tag === "iframe") {
     copyIframe(node, el as HTMLIFrameElement);
   } else if (tag === "details" && node.hasAttribute("open")) {
@@ -368,10 +385,10 @@ function copyCommonAttributes(source: Element, target: HTMLElement) {
   }
   const width = numericAttr(source.getAttribute("width"));
   const height = numericAttr(source.getAttribute("height"));
-  if (width && "width" in target) {
+  if (width) {
     target.setAttribute("width", width);
   }
-  if (height && "height" in target) {
+  if (height) {
     target.setAttribute("height", height);
   }
 }
@@ -409,6 +426,32 @@ function copyMedia(
   const preload = source.getAttribute("preload")?.toLowerCase();
   if (preload === "none" || preload === "metadata" || preload === "auto") {
     target.setAttribute("preload", preload);
+  }
+}
+
+function copyCell(source: Element, target: HTMLElement) {
+  const colspan = numericAttr(source.getAttribute("colspan"));
+  const rowspan = numericAttr(source.getAttribute("rowspan"));
+  if (colspan) {
+    target.setAttribute("colspan", colspan);
+  }
+  if (rowspan) {
+    target.setAttribute("rowspan", rowspan);
+  }
+  const align = source.getAttribute("align")?.toLowerCase();
+  if (align === "left" || align === "center" || align === "right") {
+    target.setAttribute("align", align);
+  }
+  if (target.tagName === "TH") {
+    const scope = source.getAttribute("scope")?.toLowerCase();
+    if (
+      scope === "col" ||
+      scope === "row" ||
+      scope === "colgroup" ||
+      scope === "rowgroup"
+    ) {
+      target.setAttribute("scope", scope);
+    }
   }
 }
 
