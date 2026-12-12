@@ -6,7 +6,9 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::file_service::atomic_write;
-use crate::file_service::{DocumentFormat, FileSessionStore, OpenedFileDto, SaveResultDto};
+use crate::file_service::{
+    DocumentFormat, FileSessionStore, OpenedFileDto, ResolvedMarkdownAsset, SaveResultDto,
+};
 use crate::recents::{RecentEntryDto, RecentsStore};
 use crate::recovery::{RecoveryListing, RecoveryStore};
 
@@ -18,9 +20,7 @@ pub struct AppState {
 }
 
 fn data_dir(app: &AppHandle) -> PathBuf {
-    app.path()
-        .app_data_dir()
-        .expect("app data dir")
+    app.path().app_data_dir().expect("app data dir")
 }
 
 pub fn collect_launch_file_paths() -> Vec<String> {
@@ -238,7 +238,9 @@ pub async fn pick_save_path(
         .set_file_name(&suggested_name)
         .add_filter("Document", &[ext])
         .blocking_save_file();
-    Ok(path.and_then(|f| f.into_path().ok()).map(|p| p.to_string_lossy().into_owned()))
+    Ok(path
+        .and_then(|f| f.into_path().ok())
+        .map(|p| p.to_string_lossy().into_owned()))
 }
 
 #[tauri::command]
@@ -249,6 +251,73 @@ pub fn write_bytes_to_path(path: String, bytes: Vec<u8>) -> Result<(), String> {
     }
     atomic_write(&dest, &bytes).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarkdownAssetDto {
+    pub ok: bool,
+    pub kind: &'static str,
+    pub load_url: String,
+    pub code: &'static str,
+}
+
+#[tauri::command]
+pub fn resolve_markdown_asset(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    file_id: String,
+    src: String,
+) -> Result<MarkdownAssetDto, String> {
+    let document = state
+        .sessions
+        .path_for_session(&file_id)
+        .map_err(|_| "file not found in session".to_string())?;
+    let resolved = crate::file_service::resolve_markdown_asset(&document, &src);
+    let dto = match resolved {
+        ResolvedMarkdownAsset::Remote(url) => MarkdownAssetDto {
+            ok: true,
+            kind: "remote",
+            load_url: url,
+            code: "ok",
+        },
+        ResolvedMarkdownAsset::Data(url) => MarkdownAssetDto {
+            ok: true,
+            kind: "data",
+            load_url: url,
+            code: "ok",
+        },
+        ResolvedMarkdownAsset::Local(path) => {
+            app.asset_protocol_scope()
+                .allow_file(&path)
+                .map_err(|_| "asset scope".to_string())?;
+            let window = app
+                .get_webview_window("main")
+                .ok_or_else(|| "main window unavailable".to_string())?;
+            let load_url = window
+                .convert_file_src(&path, None)
+                .map_err(|_| "asset url".to_string())?;
+            MarkdownAssetDto {
+                ok: true,
+                kind: "local",
+                load_url,
+                code: "ok",
+            }
+        }
+        ResolvedMarkdownAsset::Missing => MarkdownAssetDto {
+            ok: false,
+            kind: "local",
+            load_url: String::new(),
+            code: "missing",
+        },
+        ResolvedMarkdownAsset::Invalid => MarkdownAssetDto {
+            ok: false,
+            kind: "invalid",
+            load_url: String::new(),
+            code: "invalid",
+        },
+    };
+    Ok(dto)
 }
 
 #[tauri::command]
@@ -272,8 +341,7 @@ pub fn write_asset_relative(
     if let Some(dir) = dest.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    crate::file_service::atomic_write(&dest, &bytes)
-        .map_err(|e| e.to_string())?;
+    crate::file_service::atomic_write(&dest, &bytes).map_err(|e| e.to_string())?;
     Ok(())
 }
 

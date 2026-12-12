@@ -1240,6 +1240,22 @@ button {
   color: #27251f;
 }
 
+.crepe-host img[data-yw-image-error="1"] {
+  outline: 1px dashed #8a3b2c;
+  background: #f6f1ea;
+  min-width: 120px;
+  min-height: 48px;
+}
+
+.crepe-host .yw-mermaid {
+  overflow: auto;
+}
+
+.crepe-host .yw-mermaid svg {
+  max-width: 100%;
+  height: auto;
+}
+
 .shell-doc.is-markdown-view .source-host .cm-editor,
 .shell-doc.is-markdown-view .source-host .cm-gutters {
   min-height: 100%;

@@ -145,6 +145,23 @@ export async function writeBytesToPath(
   });
 }
 
+export interface MarkdownAssetDto {
+  ok: boolean;
+  kind: "remote" | "data" | "local" | "invalid";
+  loadUrl: string;
+  code: "ok" | "missing" | "invalid";
+}
+
+export async function resolveMarkdownAsset(
+  fileId: string,
+  src: string,
+): Promise<MarkdownAssetDto> {
+  return tauriInvoke<MarkdownAssetDto>("resolve_markdown_asset", {
+    fileId,
+    src,
+  });
+}
+
 export async function writeAssetRelative(
   fileId: string,
   relativePath: string,

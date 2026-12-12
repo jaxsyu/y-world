@@ -24,6 +24,12 @@ import {
   splitFrontMatter,
 } from "@/core/markdown-front-matter";
 import {
+  applyMarkdownUpdate,
+  isMarkdownDirty,
+  loadMarkdown,
+  markSaved,
+} from "@/features/markdown/markdown-dirty";
+import {
   MarkdownSpike,
   type MarkdownFormatApi,
 } from "@/features/markdown/markdown-engine";
@@ -95,6 +101,7 @@ export function EngineHost({
   const [error, setError] = useState<string | null>(null);
   const baselineSerialized = useRef<string | null>(null);
   const dirtyRef = useRef(false);
+  const readMarkdownRef = useRef<(() => string | null) | null>(null);
   const editGenerations = useAppStore((s) => s.editGenerations);
   const setEditGeneration = useAppStore((s) => s.setEditGeneration);
   const setTabDirty = useAppStore((s) => s.setTabDirty);
@@ -140,8 +147,10 @@ export function EngineHost({
             setMarkdownBody(cached.body);
             baselineSerialized.current = cached.baselineSerialized;
             markDirty(
-              joinFrontMatter(cached.frontMatter, cached.body) !==
+              isMarkdownDirty(
                 cached.baselineSerialized,
+                joinFrontMatter(cached.frontMatter, cached.body),
+              ),
             );
           } else {
             const decoded = decodeMarkdownBytes(data);
@@ -150,10 +159,11 @@ export function EngineHost({
               return;
             }
             const split = splitFrontMatter(decoded.text);
+            const loaded = loadMarkdown(decoded.text);
             setFrontMatter(split.frontMatter);
             setMarkdownBody(split.body);
-            baselineSerialized.current = decoded.text;
-            markDirty(false);
+            baselineSerialized.current = loaded.baseline;
+            markDirty(loaded.dirty);
             setMarkdownTabState(file.fileId, {
               body: split.body,
               frontMatter: split.frontMatter,
@@ -208,19 +218,31 @@ export function EngineHost({
     markdownBody,
   ]);
 
-  const persistMarkdown = async (body: string) => {
+  const persistMarkdown = (
+    body: string,
+    origins?: readonly (string | undefined)[],
+  ) => {
+    const next = applyMarkdownUpdate(
+      {
+        baseline: baselineSerialized.current ?? "",
+        markdown: joinFrontMatter(frontMatter, markdownBody),
+        dirty: dirtyRef.current,
+      },
+      joinFrontMatter(frontMatter, body),
+      origins,
+    );
+    baselineSerialized.current = next.baseline;
     setMarkdownBody(body);
-    const serialized = joinFrontMatter(frontMatter, body);
-    const isDirty = serialized !== baselineSerialized.current;
     setMarkdownTabState(file.fileId, {
       body,
       frontMatter,
-      baselineSerialized: baselineSerialized.current ?? serialized,
+      baselineSerialized: next.baseline,
     });
-    markDirty(isDirty);
-    if (isDirty) {
-      const gen = await notifyEdit(file.fileId);
-      setEditGeneration(file.fileId, gen);
+    markDirty(next.dirty);
+    if (next.dirty) {
+      void notifyEdit(file.fileId).then((gen) => {
+        setEditGeneration(file.fileId, gen);
+      });
     }
   };
 
@@ -246,29 +268,43 @@ export function EngineHost({
   );
 
   const saveMarkdown = useCallback(async () => {
-    if (!dirtyRef.current) {
+    const liveBody = readMarkdownRef.current?.() ?? markdownBody;
+    const serialized = joinFrontMatter(frontMatter, liveBody);
+    if (!isMarkdownDirty(baselineSerialized.current ?? "", serialized)) {
+      markDirty(false);
       return;
     }
+    setMarkdownBody(liveBody);
+    markDirty(true);
     setTabStatus(file.fileId, "saving");
-    const serialized = joinFrontMatter(frontMatter, markdownBody);
     const gen = editGenerations[file.fileId] ?? 0;
     const body = encodeMarkdownUtf8(serialized);
     const result = await saveFileBytes(file.fileId, body, gen);
     if (!applySaveResult(result.ok, result.error, result.stillDirty)) {
       return;
     }
-    baselineSerialized.current = serialized;
+    const saved = markSaved(
+      {
+        baseline: baselineSerialized.current ?? "",
+        markdown: serialized,
+        dirty: true,
+      },
+      true,
+    );
+    baselineSerialized.current = saved.baseline;
     setMarkdownTabState(file.fileId, {
-      body: markdownBody,
+      body: liveBody,
       frontMatter,
-      baselineSerialized: serialized,
+      baselineSerialized: saved.baseline,
     });
+    markDirty(saved.dirty);
   }, [
     applySaveResult,
     editGenerations,
     file.fileId,
     frontMatter,
     markdownBody,
+    markDirty,
     setTabStatus,
   ]);
 
@@ -405,8 +441,12 @@ export function EngineHost({
         <MarkdownSpike
           key={file.fileId}
           file={file}
+          locale={locale}
           initialBody={markdownBody}
-          onChange={(next) => void persistMarkdown(next)}
+          onRegisterReader={(reader) => {
+            readMarkdownRef.current = reader;
+          }}
+          onChange={(next, origins) => persistMarkdown(next, origins)}
           onRegisterOutlineNavigator={onRegisterOutlineNavigator}
           onRegisterFormat={
             isActive && file.format === "markdown"

@@ -37,6 +37,7 @@ apps/desktop/   # Yworld 桌面应用
 packages/       # 共享包（确需复用时再拆）
 docs/           # 产品与工程文档
 fixtures/       # 可分发测试样本
+tests/          # 本地 Markdown 兼容性样例，不进 Git
 ```
 
 桌面应用源码位于 **`apps/desktop/`**（`src/`、`src-tauri/`）。

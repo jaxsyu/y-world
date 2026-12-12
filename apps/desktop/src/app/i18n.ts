@@ -169,6 +169,12 @@ const messages = {
     toolList: "列表",
     toolCode: "代码",
     markdownToolbar: "Markdown 格式",
+    imageLoadFailed: "无法加载图片",
+    codeCopy: "复制",
+    codePreview: "预览",
+    codeEdit: "编辑",
+    mermaidLoading: "正在渲染图表…",
+    mermaidFailed: "图表无法渲染",
   },
   en: {
     appName: "Yworld",
@@ -347,6 +353,12 @@ const messages = {
     toolList: "List",
     toolCode: "Code",
     markdownToolbar: "Markdown format",
+    imageLoadFailed: "Could not load image",
+    codeCopy: "Copy",
+    codePreview: "Preview",
+    codeEdit: "Edit",
+    mermaidLoading: "Rendering diagram…",
+    mermaidFailed: "Could not render diagram",
   },
 } as const;
 

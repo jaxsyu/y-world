@@ -739,6 +739,10 @@ export function AppShell() {
         return;
       }
       if (key === "k") {
+        const target = event.target;
+        if (target instanceof Element && target.closest(".markdown-spike")) {
+          return;
+        }
         event.preventDefault();
         event.stopPropagation();
         setFileSidebarOpen(true);

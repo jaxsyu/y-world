@@ -38,6 +38,7 @@ pub fn run() {
             commands::take_pending_open_paths,
             commands::close_file_session,
             commands::write_asset_relative,
+            commands::resolve_markdown_asset,
             commands::pick_save_path,
             commands::write_bytes_to_path,
         ])

@@ -4,6 +4,51 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ---
 
+## 2026-12-12 — Markdown 编辑器
+
+**文档：** [Yworld_项目开发说明.md](./Yworld_项目开发说明.md)「Markdown」；[前端界面改造方案.md](./前端界面改造方案.md) 格式栏依赖版本。
+
+**根因**
+
+- 打开未编辑就显示未保存：Milkdown 7.23.1 没有 `preserveSource`。Crepe 把整篇 Markdown 排成规范形式，再经 `markdownUpdated` 交回。正文没变，字符串已经变了，被记成用户修改。
+- Typora 能显示的图这里不显示：CSP `img-src` 只有 `'self' data: blob:`，网络图被拦。asset 协议没开，相对路径、`../`、中文和空格文件名到不了本地文件。显示地址若写回节点，还会改掉原文。
+- `![说明](./我的 图片.png)` 这种未转义空格不是标准链接，解析器当成普通文字。
+
+**源码保真**
+
+`@milkdown/crepe` 与 `@milkdown/kit` 从 7.23.1 升到 7.25.0（MIT，同版本）。Crepe 打开 `preserveSource`。未编辑时 `getMarkdown` 交还原文；改一块时只重写那一块，其余块留原文。监听去抖设为 0，保存前再 `flush`，避免少记最后一次按键。
+
+修改状态不靠丢掉初始化事件。全文（含 Front Matter）和打开或上次保存成功时的基准比较：加载、光标、选区不变脏；用户改动才变脏；撤销回基准恢复已保存；`yworld-sync` 来源的程序替换采用新基准并保持已保存；保存成功更新基准；保存失败保持未保存。各 `fileId` 分开算。
+
+**图片**
+
+Tauri 打开 `protocol-asset`。`resolve_markdown_asset` 用会话里的文件路径做基准，不把绝对路径写进 Markdown。相对路径相对当前 Markdown 所在目录，支持 `../`、绝对路径、`file://`、百分号编码、中文和空格。HTTP/HTTPS 与 `data:image` 原样作为显示地址。`javascript:` 和非图片 Data URI 拒绝。本地文件先 `allow_file` 再 `convert_file_src`，只放行解析到的那一个文件。失败时显示「无法加载图片」，原文路径不动。未转义空格的图片由 remark 插件补成图片节点，未编辑时源码仍是原文。粘贴图片写到文档旁 `assets/`，Markdown 记相对路径。
+
+CSP `img-src` 增加 `http:`、`https:`、`asset:`、`http://asset.localhost`。
+
+**编辑**
+
+所见即所得的粗体、斜体仍用 Crepe 的 Mod-b / Mod-i。编辑器内 Mod-k 插入链接；焦点不在 Markdown 里时，Mod-k 仍打开文件搜索。源码模式补上撤销、重做、缩进，以及粗体、斜体、链接。代码块继续用 Crepe 里的 CodeMirror：高亮、缩进、复制。表格、任务列表、LaTeX 用 Crepe 7.25 自带能力。
+
+**依赖**
+
+- `@codemirror/commands@6.8.1`（MIT，约 248KB）：源码模式撤销、重做、缩进。
+- `mermaid@11.12.2`（MIT，解压约 65MB）：只给语言为 `mermaid` 的代码块预览，动态加载。`securityLevel: strict`。
+- 开发依赖 `happy-dom@17.6.3`（MIT）：Crepe 往返和修改状态测试。
+
+**测试**
+
+自动化在 `apps/desktop/src/features/markdown/` 和 `markdown_asset` 的 Rust 测试里。Rust 用临时目录造中文、空格和上级路径，不读仓库样本。兼容性样例放在本地 `tests/fixtures/markdown/`，已写入 `.gitignore`，不进提交。目录还在时，Vitest 才跑源码往返；没有该目录就跳过。
+
+**待优化**
+
+- 单个 `<img>` 会显示图片。其余 HTML 按原文保留，不渲染成页面。
+- Mermaid 出现在代码块预览里，不是 Typora 那种独立图形编辑器。
+
+**验证：** `pnpm test` 51 项通过（有本地样例时含源码往返）；`cargo test --lib` 18 项通过。未启动 Tauri 窗口，asset 协议在真实 WebView 里的显示未肉眼看过。
+
+---
+
 ## 2026-12-11 — 工作区外壳
 
 **文档：** [前端界面改造方案.md](./前端界面改造方案.md)「当前工作区」。

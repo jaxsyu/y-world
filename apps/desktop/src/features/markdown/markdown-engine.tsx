@@ -1,7 +1,8 @@
 import { Crepe } from "@milkdown/crepe";
 import "@milkdown/crepe/theme/common/style.css";
 import "@milkdown/crepe/theme/frame.css";
-import { commandsCtx, editorViewCtx } from "@milkdown/kit/core";
+import { commandsCtx, editorViewCtx, nodeViewCtx } from "@milkdown/kit/core";
+import { listenerConfigCtx, listenerCtx } from "@milkdown/kit/plugin/listener";
 import {
   bulletListSchema,
   headingSchema,
@@ -14,15 +15,32 @@ import {
   toggleStrongCommand,
   wrapInBlockTypeCommand,
 } from "@milkdown/kit/preset/commonmark";
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  indentWithTab,
+} from "@codemirror/commands";
 import { markdown as markdownLang } from "@codemirror/lang-markdown";
 import {
   syntaxHighlighting,
   defaultHighlightStyle,
+  indentOnInput,
 } from "@codemirror/language";
 import { EditorSelection, EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { EditorView, keymap } from "@codemirror/view";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { Locale } from "@/app/i18n";
+import { t } from "@/app/i18n";
 import type { OpenedFile, OutlineItem } from "@/core/document-engine";
+import {
+  htmlImageNodeView,
+  resolveMarkdownImageSrc,
+  uploadMarkdownImage,
+} from "@/features/markdown/markdown-asset-client";
+import { imageErrorDataUrl } from "@/features/markdown/markdown-asset-ref";
+import { looseImagePlugin } from "@/features/markdown/loose-image";
+import { renderMermaidPreview } from "@/features/markdown/mermaid-preview";
 
 export type MarkdownFormatAction =
   "heading" | "bold" | "italic" | "link" | "list" | "code";
@@ -37,8 +55,13 @@ export interface MarkdownFormatApi {
 
 interface MarkdownSpikeProps {
   file: OpenedFile;
+  locale: Locale;
   initialBody: string;
-  onChange: (markdown: string) => void;
+  onChange: (
+    markdown: string,
+    origins?: readonly (string | undefined)[],
+  ) => void;
+  onRegisterReader?: (reader: (() => string | null) | null) => void;
   onRegisterOutlineNavigator?: (
     handler: ((item: OutlineItem) => void) | null,
   ) => void;
@@ -188,8 +211,10 @@ function applySource(view: EditorView, action: MarkdownFormatAction) {
 
 export function MarkdownSpike({
   file,
+  locale,
   initialBody,
   onChange,
+  onRegisterReader,
   onRegisterOutlineNavigator,
   onRegisterFormat,
 }: MarkdownSpikeProps) {
@@ -255,35 +280,79 @@ export function MarkdownSpike({
     const bodyForCrepe = initialBody;
     host.replaceChildren();
 
+    const imageErrorLabel = t(locale, "imageLoadFailed");
     const crepe = new Crepe({
       root: host,
       defaultValue: bodyForCrepe,
+      preserveSource: true,
+      featureConfigs: {
+        [Crepe.Feature.ImageBlock]: {
+          proxyDomURL: (url) =>
+            resolveMarkdownImageSrc(openFileId, url, imageErrorLabel),
+          onUpload: (image) => uploadMarkdownImage(openFileId, image),
+          inlineOnUpload: (image) => uploadMarkdownImage(openFileId, image),
+          blockOnUpload: (image) => uploadMarkdownImage(openFileId, image),
+        },
+        [Crepe.Feature.CodeMirror]: {
+          copyText: t(locale, "codeCopy"),
+          previewLabel: t(locale, "codePreview"),
+          previewLoading: t(locale, "mermaidLoading"),
+          previewToggleText: (previewOnly) =>
+            previewOnly ? t(locale, "codeEdit") : t(locale, "codePreview"),
+          renderPreview: (language, content) =>
+            renderMermaidPreview(language, content, t(locale, "mermaidFailed")),
+        },
+      },
     });
+    crepe.editor.use(looseImagePlugin).config((ctx) => {
+      ctx.update(listenerConfigCtx, (value) => ({ ...value, debounce: 0 }));
+      ctx.update(nodeViewCtx, (views) => {
+        const htmlView = [
+          "html",
+          htmlImageNodeView(openFileId, imageErrorLabel),
+        ] as (typeof views)[number];
+        return [...views.filter(([id]) => id !== "html"), htmlView];
+      });
+    });
+    const onImgError = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLImageElement)) {
+        return;
+      }
+      if (target.dataset.ywImageError === "1") {
+        return;
+      }
+      target.dataset.ywImageError = "1";
+      target.src = imageErrorDataUrl(imageErrorLabel);
+    };
+    host.addEventListener("error", onImgError, true);
     crepeRef.current = crepe;
     crepeReadyRef.current = false;
+    crepe.on((listener) => {
+      listener.markdownUpdated((_ctx, next, _prev, info) => {
+        if (fileIdRef.current !== openFileId) {
+          return;
+        }
+        onChangeRef.current(next, info.origins);
+      });
+    });
     void crepe.create().then(() => {
       if (fileIdRef.current !== openFileId || crepeRef.current !== crepe) {
         return;
       }
       crepeReadyRef.current = true;
-      crepe.on((listener) => {
-        listener.markdownUpdated((_ctx, next) => {
-          if (fileIdRef.current !== openFileId) {
-            return;
-          }
-          onChangeRef.current(next);
-        });
-      });
     });
 
     return () => {
+      host.removeEventListener("error", onImgError, true);
       crepeReadyRef.current = false;
       crepe.destroy();
       crepeRef.current = null;
       host.replaceChildren();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- initialBody only when file or mode changes
-  }, [mode, file.fileId]);
+    // initialBody is read once per file or mode. Live edits must not rebuild Crepe.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, file.fileId, locale]);
 
   useEffect(() => {
     if (mode !== "source" || !sourceHostRef.current) {
@@ -293,8 +362,36 @@ export function MarkdownSpike({
     const state = EditorState.create({
       doc: initialBody,
       extensions: [
+        history(),
+        keymap.of([
+          ...historyKeymap,
+          indentWithTab,
+          {
+            key: "Mod-b",
+            run: (view) => {
+              applySource(view, "bold");
+              return true;
+            },
+          },
+          {
+            key: "Mod-i",
+            run: (view) => {
+              applySource(view, "italic");
+              return true;
+            },
+          },
+          {
+            key: "Mod-k",
+            run: (view) => {
+              applySource(view, "link");
+              return true;
+            },
+          },
+          ...defaultKeymap,
+        ]),
         markdownLang(),
         syntaxHighlighting(defaultHighlightStyle),
+        indentOnInput(),
         EditorView.lineWrapping,
       ],
     });
@@ -332,6 +429,30 @@ export function MarkdownSpike({
   const switchModeRef = useRef(switchMode);
   switchModeRef.current = switchMode;
 
+  useEffect(() => {
+    if (!onRegisterReader) {
+      return;
+    }
+    onRegisterReader(() => {
+      if (modeRef.current === "source" && sourceViewRef.current) {
+        return sourceViewRef.current.state.doc.toString();
+      }
+      const crepe = crepeRef.current;
+      if (!crepe || !crepeReadyRef.current) {
+        return null;
+      }
+      try {
+        crepe.editor.action((ctx) => {
+          ctx.get(listenerCtx).flush();
+        });
+        return crepe.getMarkdown();
+      } catch {
+        return null;
+      }
+    });
+    return () => onRegisterReader(null);
+  }, [onRegisterReader, mode]);
+
   const applyFormat = useCallback((action: MarkdownFormatAction) => {
     if (modeRef.current === "source" && sourceViewRef.current) {
       applySource(sourceViewRef.current, action);
@@ -363,7 +484,28 @@ export function MarkdownSpike({
   }, [applyFormat, mode, onRegisterFormat]);
 
   return (
-    <div className="markdown-spike" data-file-id={file.fileId}>
+    <div
+      className="markdown-spike"
+      data-file-id={file.fileId}
+      onKeyDownCapture={(event) => {
+        if (mode !== "wysiwyg") {
+          return;
+        }
+        if (
+          !(event.metaKey || event.ctrlKey) ||
+          event.shiftKey ||
+          event.altKey
+        ) {
+          return;
+        }
+        if (event.key.toLowerCase() !== "k") {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        applyFormat("link");
+      }}
+    >
       {mode === "wysiwyg" ? (
         <div ref={hostRef} className="crepe-host" />
       ) : (

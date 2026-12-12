@@ -173,14 +173,15 @@ interface DocumentEngine {
 
 ### Markdown
 
-- 使用 Milkdown Crepe 编辑，CodeMirror 6 提供源码模式。
+- 使用 Milkdown Crepe 7.25 与 CodeMirror 6。Crepe 打开 `preserveSource`：未编辑时交还原文，只重写改过的块。
 - Front Matter 单独保留，不作为普通正文编辑。
-- 图片使用相对路径；粘贴图片写入文档旁的 `assets/` 目录。
+- 图片显示地址与 Markdown 原文分开。支持 HTTP/HTTPS、`data:image`、相对当前文件目录的路径、上级目录、本地绝对路径和 `file://`。中文、空格用尖括号或百分号编码；未转义空格由编辑器补成图片节点，不改未编辑原文。粘贴图片写入文档旁的 `assets/`，Markdown 里记相对路径。
 - 打开时保留原始字节、编码、BOM 和换行风格。
-- 未修改时不序列化、不写盘。
-- 编辑器不支持的语法必须保留为源码片段，或提示用户切换源码/只读模式；不得静默删除。
-- 保存前检查序列化差异。无法无损保留原编码时，提示用户另存为 UTF-8。
-- 原始 HTML 必须消毒；不执行脚本；外部图片默认不自动加载。
+- 未修改时不写盘。加载、光标和选区不标为未保存；撤销回原文后恢复已保存；保存成功后更新基准，保存失败仍为未保存。
+- 编辑器不支持的语法必须保留为源码片段，不得静默删除。
+- 保存前用全文和基准比较。无法无损保留原编码时，提示用户另存为 UTF-8。
+- 单个 `<img>` 显示图片。其余 HTML 按原文保留，不渲染成页面。不执行脚本；`javascript:` 和非图片 Data URI 拒绝加载。
+- Mermaid 在代码块预览里出图，还不是独立图形编辑器。
 
 ### DOCX
 
@@ -258,7 +259,7 @@ macOS 和 Windows 必须分别测试替换已有文件、权限不足、磁盘�
 
 - 使用最小权限 Tauri capabilities 和严格 CSP。
 - 文档内容一律视为不可信输入。
-- Markdown HTML 消毒；危险 URL 拒绝；外部资源不自动请求。
+- Markdown 拒绝 `javascript:` 和非图片 Data URI。HTTP/HTTPS 图片会加载。本地图片只按解析出的那一个文件授权 asset 协议，不把整个磁盘放进范围。
 - DOCX 外部关系、嵌入对象和宏类内容不自动加载或执行。
 - PDF JavaScript、Launch Action 和富媒体不自动执行。
 - 日志不记录文档正文、API Key 或不必要的完整本地路径。

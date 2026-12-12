@@ -37,6 +37,7 @@ apps/desktop/   # Yworld Tauri app (src/, src-tauri/)
 packages/       # Shared packages (only when reuse is proven)
 docs/           # Product & engineering documentation
 fixtures/       # Small public test documents
+tests/          # Local Markdown compatibility samples; not in Git
 ```
 
 ## Prerequisites
