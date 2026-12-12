@@ -28,3 +28,6 @@ tests/
 
 # Local UI prototype, not part of the app
 design-reference/
+
+# Local session handoff, not part of the repo
+会话延续.md
