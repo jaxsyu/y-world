@@ -40,12 +40,21 @@ CSP `img-src` 增加 `http:`、`https:`、`asset:`、`http://asset.localhost`。
 
 自动化在 `apps/desktop/src/features/markdown/` 和 `markdown_asset` 的 Rust 测试里。Rust 用临时目录造中文、空格和上级路径，不读仓库样本。兼容性样例放在本地 `tests/fixtures/markdown/`，已写入 `.gitignore`，不进提交。目录还在时，Vitest 才跑源码往返；没有该目录就跳过。
 
-**待优化**
-
-- 单个 `<img>` 会显示图片。其余 HTML 按原文保留，不渲染成页面。
-- Mermaid 出现在代码块预览里，不是 Typora 那种独立图形编辑器。
-
 **验证：** `pnpm test` 51 项通过（有本地样例时含源码往返）；`cargo test --lib` 18 项通过。未启动 Tauri 窗口，asset 协议在真实 WebView 里的显示未肉眼看过。
+
+---
+
+## 2026-12-12 — HTML 白名单与 Mermaid 预览
+
+**文档：** [Yworld_项目开发说明.md](./Yworld_项目开发说明.md)「Markdown」；根目录 [会话延续.md](../会话延续.md)。
+
+**行为**
+
+- 白名单 HTML 会渲染，原文仍在 `html` 节点里。行内 `span`、`mark`、`u`、`sub`、`sup`、`kbd` 被解析成开标签、文本、闭标签，用装饰显示样式，不合并节点。完整片段才重建 DOM：`div`、`details`、`summary`、`video`、`audio`、`img`，以及容器内的 `p`、`h1`–`h6`、`strong`、`em`、`b`、`i`、`br`。`iframe` 仅 `http:` / `https:`，`sandbox` 为空。`script`、事件属性、危险 URL 和 `table` 等其余标签保持源码。
+- Mermaid 仍只存在于代码块。渲染结束后调用 Crepe 的 `applyPreview`。预览可上下或左右排列、全屏、缩放和平移。失败时带上 Mermaid 的报错原文。
+- CSP 增加 `media-src`（本地音视频走 asset 协议）和 `frame-src http: https:`。未新增依赖。
+
+**验证：** 在 `apps/desktop` 执行 `pnpm exec vitest run src/features/markdown`，32 项通过；`pnpm exec tsc --noEmit` 通过。未启动 Tauri 窗口，本地音视频和 iframe 在真实 WebView 里的显示未肉眼看过。
 
 ---
 

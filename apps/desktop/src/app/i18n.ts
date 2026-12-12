@@ -175,6 +175,12 @@ const messages = {
     codeEdit: "编辑",
     mermaidLoading: "正在渲染图表…",
     mermaidFailed: "图表无法渲染",
+    mermaidLayoutStack: "上下排列",
+    mermaidLayoutSide: "左右并排",
+    mermaidFullscreen: "全屏",
+    mermaidZoomIn: "放大",
+    mermaidZoomOut: "缩小",
+    mermaidZoomReset: "重置",
   },
   en: {
     appName: "Yworld",
@@ -359,6 +365,12 @@ const messages = {
     codeEdit: "Edit",
     mermaidLoading: "Rendering diagram…",
     mermaidFailed: "Could not render diagram",
+    mermaidLayoutStack: "Stack",
+    mermaidLayoutSide: "Side by side",
+    mermaidFullscreen: "Fullscreen",
+    mermaidZoomIn: "Zoom in",
+    mermaidZoomOut: "Zoom out",
+    mermaidZoomReset: "Reset",
   },
 } as const;
 

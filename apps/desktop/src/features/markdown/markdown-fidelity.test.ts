@@ -75,3 +75,22 @@ describe.skipIf(!samplesReady)("markdown source fidelity", () => {
     expect(kept).toContain("不要丢掉这段");
   });
 });
+
+const HTML_MERMAID_FIXTURE = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../../../../fixtures/markdown-html-mermaid.md",
+);
+
+describe("committed html and mermaid fixture", () => {
+  it("keeps the html and mermaid source unchanged", async () => {
+    const raw = readFileSync(HTML_MERMAID_FIXTURE, "utf8");
+    const split = splitFrontMatter(raw);
+    const body = await roundTripMarkdown(split.body);
+    expect(body).toBe(split.body);
+    expect(joinFrontMatter(split.frontMatter, body)).toBe(raw);
+    expect(body).toContain("<span");
+    expect(body).toContain("<video");
+    expect(body).toContain("```mermaid");
+    expect(body).toContain("flowchart TD");
+  });
+});

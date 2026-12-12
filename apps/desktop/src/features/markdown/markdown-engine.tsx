@@ -33,14 +33,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Locale } from "@/app/i18n";
 import { t } from "@/app/i18n";
 import type { OpenedFile, OutlineItem } from "@/core/document-engine";
+import { htmlInlinePlugin } from "@/features/markdown/html-inline-decorations";
 import {
-  htmlImageNodeView,
+  htmlNodeView,
   resolveMarkdownImageSrc,
   uploadMarkdownImage,
 } from "@/features/markdown/markdown-asset-client";
 import { imageErrorDataUrl } from "@/features/markdown/markdown-asset-ref";
 import { looseImagePlugin } from "@/features/markdown/loose-image";
-import { renderMermaidPreview } from "@/features/markdown/mermaid-preview";
+import {
+  bindMermaidChrome,
+  renderMermaidPreview,
+} from "@/features/markdown/mermaid-preview";
 
 export type MarkdownFormatAction =
   "heading" | "bold" | "italic" | "link" | "list" | "code";
@@ -299,21 +303,39 @@ export function MarkdownSpike({
           previewLoading: t(locale, "mermaidLoading"),
           previewToggleText: (previewOnly) =>
             previewOnly ? t(locale, "codeEdit") : t(locale, "codePreview"),
-          renderPreview: (language, content) =>
-            renderMermaidPreview(language, content, t(locale, "mermaidFailed")),
+          renderPreview: (language, content, applyPreview) =>
+            renderMermaidPreview(
+              language,
+              content,
+              {
+                loading: t(locale, "mermaidLoading"),
+                failure: t(locale, "mermaidFailed"),
+                layoutStack: t(locale, "mermaidLayoutStack"),
+                layoutSide: t(locale, "mermaidLayoutSide"),
+                fullscreen: t(locale, "mermaidFullscreen"),
+                zoomIn: t(locale, "mermaidZoomIn"),
+                zoomOut: t(locale, "mermaidZoomOut"),
+                zoomReset: t(locale, "mermaidZoomReset"),
+              },
+              applyPreview,
+            ),
         },
       },
     });
-    crepe.editor.use(looseImagePlugin).config((ctx) => {
-      ctx.update(listenerConfigCtx, (value) => ({ ...value, debounce: 0 }));
-      ctx.update(nodeViewCtx, (views) => {
-        const htmlView = [
-          "html",
-          htmlImageNodeView(openFileId, imageErrorLabel),
-        ] as (typeof views)[number];
-        return [...views.filter(([id]) => id !== "html"), htmlView];
+    const unbindMermaid = bindMermaidChrome(host);
+    crepe.editor
+      .use(looseImagePlugin)
+      .use(htmlInlinePlugin)
+      .config((ctx) => {
+        ctx.update(listenerConfigCtx, (value) => ({ ...value, debounce: 0 }));
+        ctx.update(nodeViewCtx, (views) => {
+          const htmlView = [
+            "html",
+            htmlNodeView(openFileId, imageErrorLabel),
+          ] as (typeof views)[number];
+          return [...views.filter(([id]) => id !== "html"), htmlView];
+        });
       });
-    });
     const onImgError = (event: Event) => {
       const target = event.target;
       if (!(target instanceof HTMLImageElement)) {
@@ -344,6 +366,7 @@ export function MarkdownSpike({
     });
 
     return () => {
+      unbindMermaid();
       host.removeEventListener("error", onImgError, true);
       crepeReadyRef.current = false;
       crepe.destroy();

@@ -1,9 +1,9 @@
 import type { NodeViewConstructor } from "@milkdown/kit/prose/view";
+import { buildSafeHtml } from "@/features/markdown/html-policy";
 import {
   classifyMarkdownAsset,
   imageErrorDataUrl,
   passthroughAssetUrl,
-  readSingleImgSrc,
 } from "@/features/markdown/markdown-asset-ref";
 import {
   resolveMarkdownAsset,
@@ -45,7 +45,7 @@ export async function uploadMarkdownImage(
   return `./${relative}`;
 }
 
-export function htmlImageNodeView(
+export function htmlNodeView(
   fileId: string,
   failureMessage: string,
 ): NodeViewConstructor {
@@ -54,20 +54,39 @@ export function htmlImageNodeView(
     const dom = document.createElement("span");
     dom.dataset.type = "html";
     dom.dataset.value = value;
-    const src = readSingleImgSrc(value);
-    if (!src) {
+    const built = buildSafeHtml(value);
+    if (!built) {
       dom.textContent = value;
-      return { dom };
+      return { dom, ignoreMutation: () => true };
     }
-    const img = document.createElement("img");
-    img.alt = "";
-    dom.append(img);
-    void resolveMarkdownImageSrc(fileId, src, failureMessage).then((url) => {
-      img.src = url;
-      if (url.startsWith("data:image/svg+xml")) {
-        img.dataset.ywImageError = "1";
-      }
-    });
-    return { dom, ignoreMutation: () => true };
+    dom.className = "yw-html";
+    dom.contentEditable = "false";
+    dom.append(built.fragment);
+    for (const media of built.media) {
+      void resolveMarkdownImageSrc(fileId, media.src, failureMessage).then(
+        (url) => {
+          media.element.src = url;
+          if (
+            media.element instanceof HTMLImageElement &&
+            url.startsWith("data:image/svg+xml")
+          ) {
+            media.element.dataset.ywImageError = "1";
+          }
+        },
+      );
+    }
+    return {
+      dom,
+      ignoreMutation: () => true,
+      stopEvent: (event) => {
+        const target = event.target;
+        return (
+          target instanceof Element &&
+          Boolean(
+            target.closest("video, audio, details, summary, iframe, button"),
+          )
+        );
+      },
+    };
   };
 }
