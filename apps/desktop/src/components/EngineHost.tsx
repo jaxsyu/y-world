@@ -44,13 +44,29 @@ import {
   saveFileBytes,
   writeRecoverySnapshot,
 } from "@/services/file-service";
+import { perfMark } from "@/perf";
 
-const DocxSpike = lazy(() =>
-  import("@/features/docx/docx-engine").then((m) => ({ default: m.DocxSpike })),
-);
-const PdfSpike = lazy(() =>
-  import("@/features/pdf/pdf-engine").then((m) => ({ default: m.PdfSpike })),
-);
+function EngineMounted({ phase }: { phase: string }) {
+  useEffect(() => {
+    perfMark(phase);
+  }, [phase]);
+  return null;
+}
+
+const DocxSpike = lazy(() => {
+  perfMark("docx_import_start");
+  return import("@/features/docx/docx-engine").then((m) => {
+    perfMark("docx_import_end");
+    return { default: m.DocxSpike };
+  });
+});
+const PdfSpike = lazy(() => {
+  perfMark("pdf_import_start");
+  return import("@/features/pdf/pdf-engine").then((m) => {
+    perfMark("pdf_import_end");
+    return { default: m.PdfSpike };
+  });
+});
 
 interface EngineHostProps {
   file: OpenedFile;
@@ -461,6 +477,7 @@ export function EngineHost({
       ) : null}
       {file.format === "docx" ? (
         <Suspense fallback={<p>{t(locale, "loading")}</p>}>
+          <EngineMounted phase="docx_mounted" />
           <DocxSpike
             file={file}
             bytes={bytes}
@@ -479,6 +496,7 @@ export function EngineHost({
       ) : null}
       {file.format === "pdf" ? (
         <Suspense fallback={<p>{t(locale, "loading")}</p>}>
+          <EngineMounted phase="pdf_mounted" />
           <PdfSpike
             file={file}
             bytes={bytes}

@@ -2,21 +2,35 @@ mod commands;
 mod file_service;
 #[cfg(all(target_os = "macos", not(debug_assertions)))]
 mod macos_dock_icon;
+pub mod perf;
 mod recents;
 mod recovery;
 
+use tauri::webview::PageLoadEvent;
 use tauri::{Manager, RunEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_opener::init());
+    if perf::enabled() {
+        builder = builder.on_page_load(|_webview, payload| match payload.event() {
+            PageLoadEvent::Started => perf::record("webview_started"),
+            PageLoadEvent::Finished => perf::record("webview_finished"),
+        });
+    }
+    builder
         .setup(|app| {
+            perf::record("setup_start");
+            if perf::enabled() && app.get_webview_window("main").is_some() {
+                perf::record("window_present");
+            }
             let pending = commands::collect_launch_file_paths();
             let state = commands::init_state(app.handle());
             *state.pending_open_paths.lock().unwrap() = pending;
             app.manage(state);
+            perf::record("setup_end");
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -41,13 +55,19 @@ pub fn run() {
             commands::resolve_markdown_asset,
             commands::pick_save_path,
             commands::write_bytes_to_path,
+            commands::perf_record,
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|_app_handle, event| {
             match event {
-                RunEvent::Ready | RunEvent::Resumed => {
+                RunEvent::Ready => {
+                    perf::record("ready");
                     // Release only: running Dock tile (dev keeps Tauri’s square embed — OK).
+                    #[cfg(all(target_os = "macos", not(debug_assertions)))]
+                    macos_dock_icon::apply();
+                }
+                RunEvent::Resumed => {
                     #[cfg(all(target_os = "macos", not(debug_assertions)))]
                     macos_dock_icon::apply();
                 }

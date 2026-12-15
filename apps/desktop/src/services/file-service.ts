@@ -1,4 +1,5 @@
 import type { OpenedFileDto } from "@/core/format";
+import { perfMark } from "@/perf";
 import { tauriInvoke } from "./ipc";
 
 export interface SaveResultDto {
@@ -39,8 +40,13 @@ export async function registerPaths(paths: string[]): Promise<OpenedFileDto[]> {
 }
 
 export async function readFileBytes(fileId: string): Promise<Uint8Array> {
-  const bytes = await tauriInvoke<number[]>("read_file_bytes", { fileId });
-  return Uint8Array.from(bytes);
+  perfMark("file_read_start");
+  try {
+    const bytes = await tauriInvoke<number[]>("read_file_bytes", { fileId });
+    return Uint8Array.from(bytes);
+  } finally {
+    perfMark("file_read_end");
+  }
 }
 
 export async function readFileText(fileId: string): Promise<string> {

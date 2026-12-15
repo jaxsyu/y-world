@@ -40,6 +40,7 @@ import type { Locale } from "@/app/i18n";
 import { t } from "@/app/i18n";
 import type { OpenedFile, OutlineItem } from "@/core/document-engine";
 import { markdownHeadingOffset } from "@/core/markdown-front-matter";
+import { perfMark } from "@/perf";
 import { footnoteTooltipPlugin } from "@/features/markdown/footnote-tooltip";
 import { htmlInlinePlugin } from "@/features/markdown/html-inline-decorations";
 import { htmlMergePlugin } from "@/features/markdown/html-merge";
@@ -395,6 +396,11 @@ export function MarkdownSpike({
       }
       crepeReadyRef.current = true;
       applyCrepeCodeTheme(crepe, resolvedThemeRef.current);
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          perfMark("first_screen");
+        });
+      });
     });
 
     return () => {

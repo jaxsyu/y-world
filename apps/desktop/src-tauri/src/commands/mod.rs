@@ -352,6 +352,11 @@ pub fn write_asset_relative(
     Ok(())
 }
 
+#[tauri::command]
+pub fn perf_record(phase: String, nav_ms: u64) {
+    crate::perf::record_frontend(&phase, nav_ms);
+}
+
 pub fn init_state(app: &AppHandle) -> AppState {
     let base = data_dir(app);
     let backups = base.join("backups");
