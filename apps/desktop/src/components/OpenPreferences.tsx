@@ -1,94 +1,120 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
-import type { Locale } from "@/app/i18n";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { t, type Locale } from "@/app/i18n";
 
 type Format = "markdown" | "pdf";
-type Mode = "preview" | "edit";
-type Modes = Record<Format, Mode>;
+type Preference =
+  { mode: "preview" | "edit" } | { mode: "external"; name: string };
+type Modes = Record<Format, Preference> & { canChooseApp: boolean };
 
 export function OpenPreferences({ locale }: { locale: Locale }) {
-  const zh = locale === "zh-CN";
   const [modes, setModes] = useState<Modes>();
   const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let active = true;
-    function load() {
-      void invoke<Modes>("get_open_preferences")
-        .then((result) => {
-          if (active) {
-            setModes(result);
-            setFailed(false);
-          }
-        })
-        .catch(() => {
-          if (active) setFailed(true);
-        });
+  const [error, setError] = useState<"openSettingsError" | "openAppError">();
+  const latest = useRef<symbol | null>(null);
+  const load = useCallback(async () => {
+    const request = Symbol();
+    latest.current = request;
+    try {
+      const result = await invoke<Modes>("get_open_preferences");
+      if (latest.current === request) {
+        setModes(result);
+        setError(undefined);
+      }
+    } catch {
+      if (latest.current === request) setError("openSettingsError");
     }
-    load();
+  }, []);
+
+  useEffect(() => {
+    void load();
     window.addEventListener("focus", load);
     return () => {
-      active = false;
+      latest.current = null;
       window.removeEventListener("focus", load);
     };
-  }, []);
-  async function save(format: Format, mode: Mode) {
+  }, [load]);
+
+  async function save(format: Format, mode: Preference["mode"]) {
     setSaving(true);
+    setError(undefined);
     try {
-      await invoke("set_open_preference", { format, mode, prompted: true });
-      setModes((prev) => prev && { ...prev, [format]: mode });
-      setFailed(false);
-    } catch {
-      setFailed(true);
+      const changed = await invoke<boolean>("set_open_preference", {
+        format,
+        mode,
+        prompted: true,
+      });
+      // The native panel can return focus before Rust finishes saving.
+      if (changed) await load();
+    } catch (reason) {
+      latest.current = null;
+      setError(
+        mode === "external" && reason !== "save failed"
+          ? "openAppError"
+          : "openSettingsError",
+      );
     } finally {
       setSaving(false);
     }
   }
+
   return (
     <div className="open-preferences">
-      <p className="settings-label">{zh ? "打开方式" : "Open with"}</p>
-      {(["markdown", "pdf"] as const).map((format) => (
-        <fieldset disabled={!modes || saving} key={format}>
-          <legend>{format === "pdf" ? "PDF" : "Markdown"}</legend>
-          {(["preview", "edit"] as const).map((mode) => (
-            <label key={mode}>
-              <input
-                type="radio"
-                name={format}
-                checked={modes?.[format] === mode}
-                onChange={() => void save(format, mode)}
-              />
-              <span>
-                {mode === "preview"
-                  ? zh
-                    ? "预览"
-                    : "Preview"
-                  : zh
-                    ? "直接编辑"
-                    : "Edit directly"}
-                <small>
-                  {mode === "preview"
-                    ? format === "pdf"
-                      ? zh
-                        ? "先显示批注入口，暂不渲染 PDF。"
-                        : "Show the annotation shortcut only."
-                      : zh
-                        ? "在独立窗口只读浏览。"
-                        : "Read in a separate window."
-                    : zh
-                      ? "直接打开主窗口中的标签。"
-                      : "Open a tab in the main window."}
-                </small>
-              </span>
-            </label>
-          ))}
-        </fieldset>
-      ))}
-      {failed && (
-        <p role="alert">
-          {zh ? "无法读取或保存打开方式" : "Could not load or save preferences"}
-        </p>
-      )}
+      <p className="settings-label">{t(locale, "openPreferences")}</p>
+      {(["markdown", "pdf"] as const).map((format) => {
+        const pdf = format === "pdf";
+        const selected = modes?.[format];
+        const options: [Preference["mode"], string, string][] = [
+          [
+            "preview",
+            t(locale, "openPreview"),
+            t(locale, pdf ? "openPdfPreviewHint" : "openPreviewHint"),
+          ],
+          [
+            "edit",
+            t(locale, pdf ? "openAnnotate" : "openEdit"),
+            t(locale, "openEditHint"),
+          ],
+        ];
+        if (modes?.canChooseApp)
+          options.push([
+            "external",
+            t(locale, "openExternal"),
+            t(locale, "openExternalHint"),
+          ]);
+        return (
+          <fieldset disabled={!modes || saving} key={format}>
+            <legend>{pdf ? "PDF" : "Markdown"}</legend>
+            {options.map(([mode, title, hint]) => (
+              <div key={mode}>
+                <label>
+                  <input
+                    type="radio"
+                    name={format}
+                    value={mode}
+                    checked={selected?.mode === mode}
+                    onChange={() => void save(format, mode)}
+                  />
+                  <span>
+                    {title}
+                    <small>
+                      {mode === "external" && selected?.mode === "external"
+                        ? selected.name
+                        : hint}
+                    </small>
+                  </span>
+                </label>
+                {mode === "external" && selected?.mode === "external" && (
+                  <button type="button" onClick={() => void save(format, mode)}>
+                    {t(locale, "openChangeApp")}
+                  </button>
+                )}
+              </div>
+            ))}
+          </fieldset>
+        );
+      })}
+      {error && <p role="alert">{t(locale, error)}</p>}
     </div>
   );
 }

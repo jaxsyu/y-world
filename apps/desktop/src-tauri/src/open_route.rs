@@ -4,44 +4,37 @@ use serde::{Deserialize, Serialize};
 
 use crate::file_service::DocumentFormat;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedApp {
+    pub bundle: String,
+    pub installation: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "mode", content = "app", rename_all = "lowercase")]
 pub enum OpenMode {
     Preview,
     Edit,
+    External(SavedApp),
 }
 
-impl Serialize for OpenMode {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(match self {
-            Self::Preview => "preview",
-            Self::Edit => "edit",
-        })
-    }
-}
-
-impl<'de> Deserialize<'de> for OpenMode {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        match String::deserialize(deserializer)?.as_str() {
-            "preview" => Ok(Self::Preview),
-            "edit" => Ok(Self::Edit),
-            _ => Err(serde::de::Error::custom("unknown open mode")),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TypePreference {
+    #[serde(flatten)]
     pub mode: OpenMode,
     pub prompted: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Route {
     /// `prompt` is true when this type has not been asked yet.
     OpenPreview {
         prompt: bool,
     },
     OpenEditor,
+    OpenExternal(SavedApp),
     FocusPreview,
     FocusEditor,
 }
@@ -62,7 +55,14 @@ pub fn route_system_open(
     }
     match format {
         DocumentFormat::Markdown | DocumentFormat::Pdf => match preference {
-            Some(pref) if pref.mode == OpenMode::Edit => Route::OpenEditor,
+            Some(TypePreference {
+                mode: OpenMode::Edit,
+                ..
+            }) => Route::OpenEditor,
+            Some(TypePreference {
+                mode: OpenMode::External(app),
+                ..
+            }) => Route::OpenExternal(app),
             Some(pref) => Route::OpenPreview {
                 prompt: !pref.prompted,
             },
@@ -174,6 +174,43 @@ mod tests {
         );
         assert_eq!(
             route_system_open(DocumentFormat::Docx, None, false, false),
+            Route::OpenEditor
+        );
+    }
+
+    #[test]
+    fn external_is_only_for_new_system_documents() {
+        let app = SavedApp {
+            bundle: "org.test".into(),
+            installation: "a".repeat(64),
+            name: "Test".into(),
+        };
+        let external = || {
+            Some(TypePreference {
+                mode: OpenMode::External(app.clone()),
+                prompted: true,
+            })
+        };
+        for format in [DocumentFormat::Markdown, DocumentFormat::Pdf] {
+            assert_eq!(
+                route_system_open(format, external(), false, false),
+                Route::OpenExternal(app.clone())
+            );
+            assert_eq!(
+                route_system_open(format, external(), true, false),
+                Route::FocusEditor
+            );
+            assert_eq!(
+                route_system_open(format, external(), false, true),
+                Route::FocusPreview
+            );
+            assert_eq!(
+                route_system_open(format, external(), true, true),
+                Route::FocusEditor
+            );
+        }
+        assert_eq!(
+            route_system_open(DocumentFormat::Docx, external(), false, false),
             Route::OpenEditor
         );
     }

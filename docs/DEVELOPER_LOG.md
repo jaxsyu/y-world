@@ -4,6 +4,15 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ---
 
+## 2026-12-16 — 预览阶段 2E 的外部应用偏好和打开路由通过 macOS 验收
+
+风险档为高，分支 `feature/preview-mode`。经用户确认，扩展现有偏好和首次询问命令。未新增命令、权限或依赖，未修改系统默认应用或文档保存逻辑。
+
+- Markdown 和 PDF 分别记忆预览、直接编辑或批注、指定外部应用。兼容 v1 的偏好和已询问记录，下一次成功写入时保存为 v2。Rust 按应用标识和安装位置摘要复核目标，排除 Yworld。指定应用失效时保留选择，回到预览并提示。系统打开优先聚焦已有会话，保留主窗口打开、预览拖放及 2D 临时打开的行为。
+- 用户确认独立调试包 `Yworld 2E.app` 的 9 项验收均通过，覆盖首次询问、取消与选择、已有预览、预览拖放、独立设置及递归防护、即时生效、未保存编辑保护、临时打开、重启和多文件分流。验收后再次核对 3 份合成样本 SHA-256，均通过。
+- `cargo test --offline --locked` 常规 59 项通过，另行运行 2 项 macOS 系统测试均通过。严格 Clippy、修改文件格式检查、`pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build:vite`、`pnpm check:chunks` 和 `git diff --check` 通过。Vitest 33 个文件共 170 项通过，保留 1 条既有 Fast Refresh 警告。离线 Chrome 模拟 IPC 验证首次询问、设置中英文界面、过期响应、打开与保存失败、回退提示。
+- Apple M1、macOS 15.8.4 arm64，调试包内 Vite 生产构建取样 1 次，冷、热启动计时不适用。入口隔离通过，静态 JS 共 3 个文件，原始 217,714 字节，gzip 69,383 字节。应用失效用缺失标识、安装摘要失配及模拟失败验证，未实际卸载应用。Windows、macOS 12、release 构建和正式安装关联未测。
+
 ## 2026-12-16 — 预览阶段 2D 的外部应用发现和临时打开通过 macOS 验收
 
 风险档为高，分支 `feature/preview-mode`。经用户批准，预览窗口仅新增 `preview_list_apps`、`preview_open_with`、`preview_choose_app` 三项专用命令及对应权限。未增加通用 Opener、选择器或写权限，未改依赖、偏好、系统关联与文件保存。

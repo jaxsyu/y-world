@@ -1,5 +1,5 @@
 //! Reader-only IPC. Window ownership and paths are always resolved in Rust.
-mod external_apps;
+pub(super) mod external_apps;
 
 use super::{
     focus_editor, focus_existing_preview, is_preview_label, path_key, shell, HandshakeSlot,
@@ -330,9 +330,31 @@ pub fn preview_image(window: WebviewWindow, file_id: String, src: String) -> Res
 }
 
 #[derive(Serialize)]
+#[serde(tag = "mode", rename_all = "lowercase")]
+enum ModeInfo {
+    Preview,
+    Edit,
+    External { name: String },
+}
+
+impl From<&Option<TypePreference>> for ModeInfo {
+    fn from(pref: &Option<TypePreference>) -> Self {
+        match pref.as_ref().map(|p| &p.mode) {
+            Some(OpenMode::Edit) => Self::Edit,
+            Some(OpenMode::External(app)) if cfg!(target_os = "macos") => Self::External {
+                name: app.name.clone(),
+            },
+            _ => Self::Preview,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Modes {
-    markdown: OpenMode,
-    pdf: OpenMode,
+    markdown: ModeInfo,
+    pdf: ModeInfo,
+    can_choose_app: bool,
 }
 
 #[tauri::command]
@@ -340,8 +362,9 @@ pub fn get_open_preferences(app: AppHandle) -> Modes {
     let state = shell(&app);
     let inner = state.inner.lock().unwrap();
     Modes {
-        markdown: inner.prefs.markdown.map_or(OpenMode::Preview, |p| p.mode),
-        pdf: inner.prefs.pdf.map_or(OpenMode::Preview, |p| p.mode),
+        markdown: (&inner.prefs.markdown).into(),
+        pdf: (&inner.prefs.pdf).into(),
+        can_choose_app: cfg!(target_os = "macos"),
     }
 }
 
@@ -351,17 +374,59 @@ pub enum Choice {
     Preview,
     Edit,
     Later,
+    External,
 }
 
+// A null response means the picker was cancelled. False means this question
+// has expired (for example, Settings changed while the panel was open).
 #[tauri::command]
-pub fn preview_prompt(
+pub async fn preview_prompt(
     window: WebviewWindow,
     file_id: String,
     choice: Option<Choice>,
-) -> Result<bool> {
-    let doc = document(&window, &file_id)?;
+) -> Result<Option<bool>> {
+    tauri::async_runtime::spawn_blocking(move || prompt(&window, &file_id, choice))
+        .await
+        .map_err(|_| "selection failed")?
+}
+
+fn prompt(window: &WebviewWindow, file_id: &str, choice: Option<Choice>) -> Result<Option<bool>> {
+    let doc = document(window, file_id)?;
     let format = DocumentFormat::from_path(&doc);
     let state = shell(window.app_handle());
+    let label = window.label();
+    let mode = match choice {
+        None => None,
+        Some(Choice::Preview | Choice::Later) => Some(OpenMode::Preview),
+        Some(Choice::Edit) => Some(OpenMode::Edit),
+        Some(Choice::External) => {
+            let path = external_apps::current(window, file_id)?;
+            let claimed = || {
+                state
+                    .inner
+                    .lock()
+                    .unwrap()
+                    .slots
+                    .get(label)
+                    .is_some_and(|slot| owns(slot, file_id) && slot.claimed)
+            };
+            if !claimed() {
+                return Ok(Some(false));
+            }
+            let Some(selected) = external_apps::pick_saved(window)? else {
+                return Ok(None);
+            };
+            if !claimed() {
+                return Ok(Some(false));
+            }
+            external_apps::open_saved(&path, &selected, |real| {
+                real == path
+                    && external_apps::current(window, file_id).as_deref() == Ok(real)
+                    && claimed()
+            })?;
+            Some(OpenMode::External(selected))
+        }
+    };
     let mut inner = state.inner.lock().unwrap();
     let super::ShellInner {
         prefs,
@@ -370,10 +435,10 @@ pub fn preview_prompt(
         ..
     } = &mut *inner;
     let slot = slots
-        .get_mut(window.label())
-        .filter(|s| owns(s, &file_id))
+        .get_mut(label)
+        .filter(|s| owns(s, file_id))
         .ok_or(DENIED)?;
-    answer(prefs_path, prefs, slot, format, choice)
+    answer(prefs_path, prefs, slot, format, mode).map(Some)
 }
 
 fn answer(
@@ -381,7 +446,7 @@ fn answer(
     prefs: &mut preferences::OpenPreferences,
     slot: &mut HandshakeSlot,
     format: DocumentFormat,
-    choice: Option<Choice>,
+    choice: Option<OpenMode>,
 ) -> Result<bool> {
     let mut next = prefs.clone();
     if choice.is_none() {
@@ -391,11 +456,8 @@ fn answer(
     } else if !slot.claimed {
         return Ok(false);
     }
-    let mode = if matches!(choice, Some(Choice::Edit)) {
-        OpenMode::Edit
-    } else {
-        OpenMode::Preview
-    };
+    let claiming = choice.is_none();
+    let mode = choice.unwrap_or(OpenMode::Preview);
     if !next.set(
         format,
         TypePreference {
@@ -408,7 +470,7 @@ fn answer(
     preferences::save(path, &next).map_err(|_| "save failed")?;
     *prefs = next;
     slot.prompt = false;
-    slot.claimed = choice.is_none();
+    slot.claimed = claiming;
     Ok(true)
 }
 
@@ -563,7 +625,7 @@ mod tests {
             Ok(false)
         );
         assert_eq!(
-            answer(&path, &mut prefs, &mut md, m, Some(Choice::Edit)),
+            answer(&path, &mut prefs, &mut md, m, Some(OpenMode::Edit)),
             Ok(false)
         );
         assert_eq!(answer(&path, &mut prefs, &mut md, m, None), Ok(true));
@@ -573,23 +635,75 @@ mod tests {
         );
         assert_eq!(answer(&path, &mut prefs, &mut pdf, p, None), Ok(true));
         assert_eq!(
-            answer(&path, &mut prefs, &mut md, m, Some(Choice::Edit)),
+            answer(&path, &mut prefs, &mut md, m, Some(OpenMode::Edit)),
             Ok(true)
         );
         assert_eq!(
-            answer(&path, &mut prefs, &mut pdf, p, Some(Choice::Later)),
+            answer(&path, &mut prefs, &mut pdf, p, Some(OpenMode::Preview)),
             Ok(true)
         );
         let mut loaded = preferences::load(&path);
-        assert_eq!(loaded.markdown.unwrap().mode, OpenMode::Edit);
-        assert_eq!(loaded.pdf.unwrap().mode, OpenMode::Preview);
+        assert_eq!(loaded.markdown.as_ref().unwrap().mode, OpenMode::Edit);
+        assert_eq!(loaded.pdf.as_ref().unwrap().mode, OpenMode::Preview);
         assert_eq!(
             answer(&path, &mut loaded, &mut pending(), p, None),
             Ok(false)
         );
         assert_eq!(
-            answer(&path, &mut loaded, &mut md, m, Some(Choice::Preview)),
+            answer(&path, &mut loaded, &mut md, m, Some(OpenMode::Preview)),
             Ok(false)
+        );
+    }
+
+    #[test]
+    fn external_prompt_keeps_the_other_format_and_rejects_stale_answers() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = preferences::preferences_path(dir.path());
+        let mut prefs = preferences::OpenPreferences::default();
+        let mut md = pending();
+        let format = DocumentFormat::Markdown;
+        let external = OpenMode::External(crate::open_route::SavedApp {
+            bundle: "org.example.viewer".into(),
+            installation: "b".repeat(64),
+            name: "阅读器".into(),
+        });
+        assert_eq!(answer(&path, &mut prefs, &mut md, format, None), Ok(true));
+        // Cancelling the panel leaves the existing claim and preview choice intact.
+        assert!(md.claimed);
+        assert_eq!(
+            preferences::load(&path).markdown.unwrap().mode,
+            OpenMode::Preview
+        );
+        assert!(answer(
+            dir.path(),
+            &mut prefs,
+            &mut md,
+            format,
+            Some(external.clone())
+        )
+        .is_err());
+        assert!(md.claimed);
+        assert_eq!(preferences::load(&path), prefs);
+        assert_eq!(
+            answer(&path, &mut prefs, &mut md, format, Some(external.clone())),
+            Ok(true)
+        );
+        let mut restarted = preferences::load(&path);
+        assert_eq!(restarted.markdown.as_ref().unwrap().mode, external);
+        assert!(restarted.pdf.is_none());
+        assert_eq!(
+            answer(&path, &mut restarted, &mut pending(), format, None),
+            Ok(false)
+        );
+        assert_eq!(
+            answer(&path, &mut restarted, &mut md, format, Some(OpenMode::Edit)),
+            Ok(false)
+        );
+        assert_eq!(preferences::load(&path), prefs);
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            serde_json::to_value(ModeInfo::from(&prefs.markdown)).unwrap(),
+            serde_json::json!({"mode":"external","name":"阅读器"})
         );
     }
 

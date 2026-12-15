@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -57,7 +57,7 @@ pub fn on_opened(app: &AppHandle, paths: Vec<PathBuf>) {
         shell_log("opened_queued");
         return;
     }
-    for path in paths {
+    for path in dedupe_paths(paths) {
         dispatch_system(app, path);
     }
 }
@@ -98,6 +98,7 @@ struct HandshakeSlot {
     file_id: Option<String>,
     error: Option<String>,
     prompt: bool,
+    external_failed: bool,
     asset_url: Option<String>,
     ready: bool,
     delivered: bool,
@@ -116,6 +117,7 @@ impl HandshakeSlot {
             file_id: self.file_id.clone(),
             error: self.error.clone(),
             prompt: self.prompt,
+            external_failed: self.external_failed,
             asset_url: self.asset_url.clone(),
         })
     }
@@ -127,6 +129,7 @@ pub struct PreviewDelivery {
     pub file_id: Option<String>,
     pub error: Option<String>,
     pub prompt: bool,
+    pub external_failed: bool,
     pub asset_url: Option<String>,
 }
 
@@ -138,6 +141,7 @@ struct ShellInner {
     prefs: OpenPreferences,
     prefs_path: PathBuf,
     handoffs: VecDeque<handoff::Wait>,
+    external_opens: HashMap<String, Option<Instant>>,
 }
 
 pub struct ShellState {
@@ -241,12 +245,78 @@ fn dispatch_system(app: &AppHandle, path: PathBuf) {
     }
     let (in_editor, in_preview) = session_flags(app, &path);
     let preference = shell(app).inner.lock().unwrap().prefs.for_format(format);
-    match open_route::route_system_open(format, preference, in_editor, in_preview) {
-        Route::OpenPreview { prompt } => open_preview_window(app, path, prompt),
+    let route = open_route::route_system_open(format, preference, in_editor, in_preview);
+    dispatch_route(app, path, route);
+}
+
+fn dispatch_route(app: &AppHandle, path: PathBuf, route: Route) {
+    match route {
+        Route::OpenPreview { prompt } => open_preview_window(
+            app,
+            path,
+            if prompt {
+                PreviewStart::Prompt
+            } else {
+                PreviewStart::Normal
+            },
+        ),
         Route::OpenEditor => open_in_main(app, path),
         Route::FocusPreview => focus_existing_preview(app, &path),
         Route::FocusEditor => focus_editor(app, &path),
+        Route::OpenExternal(choice) => dispatch_external(app, path, choice),
     }
+}
+
+// Coalesce duplicated system events while opening and suppress an immediate
+// bounce back from another handler. Different documents remain independent.
+fn begin_external(opens: &mut HashMap<String, Option<Instant>>, key: String, now: Instant) -> bool {
+    opens.retain(|_, end| end.is_none_or(|time| now.duration_since(time) < Duration::from_secs(1)));
+    if opens.contains_key(&key) {
+        return false;
+    }
+    opens.insert(key, None);
+    true
+}
+
+fn dispatch_external(app: &AppHandle, path: PathBuf, choice: open_route::SavedApp) {
+    let key = path_key(&path);
+    if !begin_external(
+        &mut shell(app).inner.lock().unwrap().external_opens,
+        key.clone(),
+        Instant::now(),
+    ) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let opened = reader::external_apps::open_saved(&path, &choice, |real| {
+            real.to_str() == Some(key.as_str()) && session_flags(&app, real) == (false, false)
+        });
+        if opened.is_ok() {
+            shell(&app)
+                .inner
+                .lock()
+                .unwrap()
+                .external_opens
+                .insert(key, Some(Instant::now()));
+            return;
+        }
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            shell(&handle)
+                .inner
+                .lock()
+                .unwrap()
+                .external_opens
+                .remove(&key);
+            // A document may have been opened in Yworld during discovery.
+            match session_flags(&handle, &path) {
+                (true, _) => focus_editor(&handle, &path),
+                (_, true) => focus_existing_preview(&handle, &path),
+                _ => open_preview_window(&handle, path, PreviewStart::ExternalFailed),
+            }
+        });
+    });
 }
 
 fn dispatch_preview_drop(app: &AppHandle, path: PathBuf) {
@@ -260,12 +330,11 @@ fn dispatch_preview_drop(app: &AppHandle, path: PathBuf) {
         return;
     }
     let (in_editor, in_preview) = session_flags(app, &path);
-    match open_route::route_preview_drop(in_editor, in_preview) {
-        Route::OpenPreview { prompt } => open_preview_window(app, path, prompt),
-        Route::FocusPreview => focus_existing_preview(app, &path),
-        Route::FocusEditor => focus_editor(app, &path),
-        Route::OpenEditor => open_in_main(app, path),
-    }
+    dispatch_route(
+        app,
+        path,
+        open_route::route_preview_drop(in_editor, in_preview),
+    );
 }
 
 fn session_flags(app: &AppHandle, path: &Path) -> (bool, bool) {
@@ -298,7 +367,13 @@ fn path_key(path: &Path) -> String {
         .into_owned()
 }
 
-fn open_preview_window(app: &AppHandle, path: PathBuf, prompt: bool) {
+enum PreviewStart {
+    Normal,
+    Prompt,
+    ExternalFailed,
+}
+
+fn open_preview_window(app: &AppHandle, path: PathBuf, start: PreviewStart) {
     let sessions = app.state::<AppState>();
     match sessions.sessions.open_preview(path.clone()) {
         Ok(dto) => {
@@ -310,7 +385,8 @@ fn open_preview_window(app: &AppHandle, path: PathBuf, prompt: bool) {
             let slot = inner.slots.entry(label.clone()).or_default();
             slot.file_id = Some(dto.file_id.clone());
             slot.error = None;
-            slot.prompt = prompt;
+            slot.prompt = matches!(start, PreviewStart::Prompt);
+            slot.external_failed = matches!(start, PreviewStart::ExternalFailed);
             if std::env::var("YWORLD_PREVIEW_ASSET_PROBE").ok().as_deref() == Some("1") {
                 let token = state
                     .assets
@@ -427,7 +503,7 @@ fn focus_existing_preview(app: &AppHandle, path: &Path) {
         }
     }
     shell_log("preview_reopen");
-    open_preview_window(app, path.to_path_buf(), false);
+    open_preview_window(app, path.to_path_buf(), PreviewStart::Normal);
 }
 
 fn focus_editor(app: &AppHandle, path: &Path) {
@@ -554,49 +630,63 @@ pub fn preview_signal(app: AppHandle, window: WebviewWindow, kind: String) {
 }
 
 #[tauri::command]
-pub fn set_open_preference(
-    app: AppHandle,
+pub async fn set_open_preference(
+    window: WebviewWindow,
     format: String,
     mode: String,
     prompted: bool,
-) -> Result<(), String> {
+) -> Result<bool, &'static str> {
+    if window.label() != "main" || !prompted {
+        return Err("not allowed");
+    }
     let document_format = match format.as_str() {
         "markdown" => DocumentFormat::Markdown,
         "pdf" => DocumentFormat::Pdf,
-        _ => return Err("unsupported type".to_string()),
+        _ => return Err("unsupported type"),
     };
-    let open_mode = match mode.as_str() {
-        "preview" => open_route::OpenMode::Preview,
-        "edit" => open_route::OpenMode::Edit,
-        _ => return Err("unsupported mode".to_string()),
-    };
-    let state = shell(&app);
-    let mut inner = state.inner.lock().unwrap();
-    let mut next = inner.prefs.clone();
-    if !next.set(
-        document_format,
-        open_route::TypePreference {
-            mode: open_mode,
-            prompted,
-        },
-    ) {
-        return Err("unsupported type".to_string());
-    }
-    preferences::save(&inner.prefs_path, &next)?;
-    inner.prefs = next;
-    // An explicit Settings change wins over an outstanding question.
-    let sessions = app.state::<AppState>();
-    for slot in inner.slots.values_mut().filter(|s| s.claimed) {
-        if slot
-            .file_id
-            .as_ref()
-            .and_then(|id| sessions.sessions.peek_meta(id).ok())
-            .is_some_and(|meta| meta.format == document_format)
-        {
-            slot.claimed = false;
+    tauri::async_runtime::spawn_blocking(move || {
+        let open_mode = match mode.as_str() {
+            "preview" => open_route::OpenMode::Preview,
+            "edit" => open_route::OpenMode::Edit,
+            "external" => {
+                let Some(app) = reader::external_apps::pick_saved(&window)? else {
+                    return Ok(false);
+                };
+                open_route::OpenMode::External(app)
+            }
+            _ => return Err("unsupported mode"),
+        };
+        let app = window.app_handle();
+        let state = shell(app);
+        let mut inner = state.inner.lock().unwrap();
+        let mut next = inner.prefs.clone();
+        if !next.set(
+            document_format,
+            open_route::TypePreference {
+                mode: open_mode,
+                prompted,
+            },
+        ) {
+            return Err("unsupported type");
         }
-    }
-    Ok(())
+        preferences::save(&inner.prefs_path, &next).map_err(|_| "save failed")?;
+        inner.prefs = next;
+        // An explicit Settings change wins over an outstanding question.
+        let sessions = app.state::<AppState>();
+        for slot in inner.slots.values_mut().filter(|s| s.claimed) {
+            if slot
+                .file_id
+                .as_ref()
+                .and_then(|id| sessions.sessions.peek_meta(id).ok())
+                .is_some_and(|meta| meta.format == document_format)
+            {
+                slot.claimed = false;
+            }
+        }
+        Ok(true)
+    })
+    .await
+    .map_err(|_| "selection failed")?
 }
 
 #[tauri::command]
@@ -722,7 +812,36 @@ fn reveal_path(path: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::WindowBook;
+    use super::{begin_external, Duration, Instant, WindowBook};
+
+    #[test]
+    fn repeated_external_events_are_limited_per_path() {
+        let mut opens = Default::default();
+        let start = Instant::now();
+        assert!(begin_external(&mut opens, "a".into(), start));
+        assert!(!begin_external(&mut opens, "a".into(), start));
+        assert!(begin_external(&mut opens, "b".into(), start));
+        opens.insert("a".into(), Some(start));
+        assert!(!begin_external(&mut opens, "a".into(), start));
+        let later = start + Duration::from_secs(2);
+        assert!(begin_external(&mut opens, "a".into(), later));
+        assert!(!begin_external(&mut opens, "b".into(), later));
+    }
+
+    #[test]
+    fn fallback_notifies_only_the_failed_document_without_another_prompt() {
+        let mut slot = super::HandshakeSlot {
+            ready: true,
+            file_id: Some("one".into()),
+            external_failed: true,
+            ..Default::default()
+        };
+        let delivery = serde_json::to_value(slot.deliver().unwrap()).unwrap();
+        assert_eq!(delivery["fileId"], "one");
+        assert_eq!(delivery["prompt"], false);
+        assert_eq!(delivery["externalFailed"], true);
+        assert!(slot.deliver().is_none());
+    }
 
     #[test]
     fn ownership_requires_delivery_and_tracks_navigation_and_destruction() {

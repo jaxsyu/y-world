@@ -1,7 +1,8 @@
-//! Open only the document delivered to this preview. Neither file paths nor
-//! application paths are accepted from the WebView.
+//! Native application selection for preview actions and system opens.
+//! Neither file paths nor application paths are accepted from the WebView.
 use super::{allowed, document, shell, Result, DENIED};
 use crate::file_service::DocumentFormat;
+use crate::open_route::SavedApp;
 use crate::shell::{owns_preview, ShellInner};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -36,6 +37,17 @@ impl Application {
         format!("{:x}", hash.finalize())
     }
 
+    fn saved(&self) -> SavedApp {
+        SavedApp {
+            bundle: self.bundle.clone(),
+            installation: format!(
+                "{:x}",
+                Sha256::digest(self.path.as_os_str().as_encoded_bytes())
+            ),
+            name: self.name.clone(),
+        }
+    }
+
     fn public(self, file_id: &str) -> AppInfo {
         AppInfo {
             id: self.id(file_id),
@@ -66,7 +78,7 @@ fn verify_owner(inner: &ShellInner, label: &str, file_id: &str, real: &Path) -> 
     Ok(())
 }
 
-fn current(window: &WebviewWindow, file_id: &str) -> Result<PathBuf> {
+pub(super) fn current(window: &WebviewWindow, file_id: &str) -> Result<PathBuf> {
     let real = checked_path(&document(window, file_id)?)?;
     let state = shell(window.app_handle());
     verify_owner(&state.inner.lock().unwrap(), window.label(), file_id, &real)?;
@@ -101,6 +113,48 @@ fn open_path(path: &Path, application: &str) -> Result<()> {
     tauri_plugin_opener::open_path(path, Some(application)).map_err(|_| "open failed")
 }
 
+// Unlike the short-lived menu ID, the stored choice identifies a particular
+// installation across documents. A renamed display label is harmless.
+fn resolve_saved(choice: &SavedApp) -> Result<Application> {
+    if choice.bundle.is_empty()
+        || choice.bundle.len() > 255
+        || choice
+            .bundle
+            .to_ascii_lowercase()
+            .starts_with("app.yworld.")
+        || choice.installation.len() != 64
+        || !choice.installation.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err(DENIED);
+    }
+    platform::by_bundle(&choice.bundle)
+        .into_iter()
+        .find(|app| app.bundle == choice.bundle && app.saved().installation == choice.installation)
+        .ok_or("app unavailable")
+}
+
+pub(in crate::shell) fn pick_saved(window: &WebviewWindow) -> Result<Option<SavedApp>> {
+    let Some(app) = platform::pick(window)? else {
+        return Ok(None);
+    };
+    let choice = app.saved();
+    resolve_saved(&choice)?;
+    Ok(Some(choice))
+}
+
+pub(in crate::shell) fn open_saved(
+    path: &Path,
+    choice: &SavedApp,
+    still_current: impl FnOnce(&Path) -> bool,
+) -> Result<()> {
+    let app = resolve_saved(choice)?;
+    let real = checked_path(path)?;
+    if !still_current(&real) {
+        return Err(DENIED);
+    }
+    open_path(&real, app.path.to_str().ok_or(DENIED)?)
+}
+
 pub(super) fn open_with(window: &WebviewWindow, file_id: &str, app_id: &str) -> Result<()> {
     let path = current(window, file_id)?;
     let app = resolve(platform::installed(&path)?, file_id, app_id)?;
@@ -122,7 +176,7 @@ mod platform {
     use super::*;
     use objc2::rc::autoreleasepool;
     use objc2_app_kit::NSWorkspace;
-    use objc2_foundation::{NSBundle, NSFileManager, NSURL};
+    use objc2_foundation::{NSBundle, NSFileManager, NSString, NSURL};
     use tauri_plugin_dialog::DialogExt;
 
     fn application(url: &NSURL, is_default: bool) -> Option<Application> {
@@ -158,6 +212,16 @@ mod platform {
             name,
             bundle: id,
             is_default,
+        })
+    }
+
+    pub(super) fn by_bundle(bundle: &str) -> Vec<Application> {
+        autoreleasepool(|_| {
+            NSWorkspace::sharedWorkspace()
+                .URLsForApplicationsWithBundleIdentifier(&NSString::from_str(bundle))
+                .iter()
+                .filter_map(|url| application(&url, false))
+                .collect()
         })
     }
 
@@ -232,6 +296,13 @@ mod platform {
             let picked = selected(Some(path.clone())).unwrap().unwrap();
             assert_eq!(picked.path, path.canonicalize().unwrap());
             assert!(!picked.is_default);
+            let mut saved = picked.saved();
+            let serialized = serde_json::to_string(&saved).unwrap();
+            assert!(!serialized.contains("/System/"));
+            saved.name = "Another locale".into();
+            assert_eq!(resolve_saved(&saved).unwrap().path, picked.path);
+            saved.installation = "0".repeat(64);
+            assert!(resolve_saved(&saved).is_err());
         }
     }
 }
@@ -239,6 +310,9 @@ mod platform {
 #[cfg(not(target_os = "macos"))]
 mod platform {
     use super::*;
+    pub(super) fn by_bundle(_: &str) -> Vec<Application> {
+        Vec::new()
+    }
     pub(super) fn installed(_: &Path) -> Result<Vec<Application>> {
         Ok(Vec::new())
     }
@@ -260,6 +334,21 @@ mod tests {
             bundle: "org.example.reader".into(),
             is_default: true,
         }
+    }
+
+    #[test]
+    fn invalid_and_recursive_preferences_never_reach_the_opener() {
+        let mut choice = example().saved();
+        for bundle in ["app.yworld.desktop", "APP.YWORLD.preview2e", ""] {
+            choice.bundle = bundle.into();
+            assert!(open_saved(Path::new("/tmp/test.md"), &choice, |_| panic!(
+                "invalid app"
+            ))
+            .is_err());
+        }
+        choice.bundle = "org.example.reader".into();
+        choice.installation = "/Applications/Test.app".into();
+        assert!(resolve_saved(&choice).is_err());
     }
 
     #[test]

@@ -10,6 +10,7 @@ interface Delivery {
   fileId?: string;
   error?: string;
   prompt?: boolean;
+  externalFailed?: boolean;
   assetUrl?: string;
 }
 interface Navigation {
@@ -246,6 +247,8 @@ async function showFile(id: string, fragment = "") {
   button("edit").textContent = pdf ? "进入批注" : "在 Yworld 中编辑";
   button("edit").disabled = button("more").disabled = false;
   button("find").disabled = meta.format !== "markdown";
+  el("prompt-edit").textContent = pdf ? "直接批注" : "直接编辑";
+  el("prompt-app").hidden = !navigator.platform.startsWith("Mac");
   el("question").textContent =
     "以后从系统打开 " + (pdf ? "PDF" : "Markdown") + " 文件时";
   if (pdf) {
@@ -439,10 +442,14 @@ async function edit() {
 button("edit").onclick = edit;
 el("prompt").onclick = async (e) => {
   const choice = (e.target as HTMLElement).dataset.choice;
-  if (!choice || busy) return;
+  if (!choice || busy || (choice === "external" && !e.isTrusted)) return;
   busy = true;
   try {
-    const saved = await invoke<boolean>("preview_prompt", { fileId, choice });
+    const saved = await invoke<boolean | null>("preview_prompt", {
+      fileId,
+      choice,
+    });
+    if (saved === null) return;
     el("prompt").hidden = true;
     notice(
       saved
@@ -451,8 +458,14 @@ el("prompt").onclick = async (e) => {
     );
     busy = false;
     if (saved && choice === "edit") await edit();
-  } catch {
-    notice("保存失败，请重试");
+  } catch (reason) {
+    notice(
+      choice !== "external"
+        ? "保存失败，请重试"
+        : reason === "save failed"
+          ? "文件已打开，但未能保存偏好"
+          : "无法用该应用打开，请重新选择",
+    );
   } finally {
     busy = false;
   }
@@ -490,6 +503,7 @@ async function boot() {
   } catch {
     let reason = "signal";
     let promptId: string | undefined;
+    let externalFailed = false;
     try {
       const delivery = await invoke<Delivery | null>("preview_ready");
       if (!delivery?.fileId || delivery.error) {
@@ -498,6 +512,7 @@ async function boot() {
       } else {
         if (delivery.assetUrl) new Image().src = delivery.assetUrl;
         await showFile(delivery.fileId);
+        externalFailed = !!delivery.externalFailed;
         if (delivery.prompt) promptId = delivery.fileId;
       }
     } catch {
@@ -507,6 +522,8 @@ async function boot() {
     // Hidden WKWebViews do not fire requestAnimationFrame until after show.
     window.setTimeout(async () => {
       await invoke("preview_show", { reason });
+      if (externalFailed)
+        notice("指定应用无法打开文件，已改用预览。可在设置中更换应用。");
       const id = promptId;
       if (id) window.requestAnimationFrame(() => void askOnFirstFrame(id));
     }, 0);
