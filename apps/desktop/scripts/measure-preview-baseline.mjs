@@ -6,6 +6,7 @@ import path from "node:path";
 const repo = path.resolve(import.meta.dirname, "../../..");
 const desktop = path.resolve(import.meta.dirname, "..");
 const runs = Number(process.env.YWORLD_BASELINE_RUNS || 5);
+const parkWindows = process.env.YWORLD_BASELINE_PARK !== "0";
 const only = process.env.YWORLD_BASELINE_ONLY || "";
 const timeoutMs = {
   small: 45000,
@@ -41,9 +42,12 @@ function summary(values) {
 
 async function findBinary() {
   const roots = [
+    process.env.CARGO_TARGET_DIR
+      ? path.join(process.env.CARGO_TARGET_DIR, "release/bundle/macos")
+      : null,
     path.join(repo, "target/release/bundle/macos"),
     path.join(desktop, "src-tauri/target/release/bundle/macos"),
-  ];
+  ].filter(Boolean);
   let root = null;
   for (const candidate of roots) {
     try {
@@ -233,8 +237,10 @@ async function once(binary, file, label) {
     env: { ...process.env, YWORLD_PERF: "1", YWORLD_PERF_LOG: logFile },
     stdio: "ignore",
   });
-  const hider = setInterval(() => parkProcess(child.pid, front), 200);
-  parkProcess(child.pid, front);
+  const hider = parkWindows ? setInterval(() => parkProcess(child.pid, front), 200) : null;
+  if (parkWindows) {
+    parkProcess(child.pid, front);
+  }
   const started = Date.now();
   const limit = timeoutMs[label] ?? 45000;
   let phases = {};
@@ -250,7 +256,9 @@ async function once(binary, file, label) {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   const rssKb = await rssOf(child.pid);
-  clearInterval(hider);
+  if (hider) {
+    clearInterval(hider);
+  }
   if (child.exitCode === null && !child.killed) {
     child.kill("SIGKILL");
   }
@@ -354,6 +362,7 @@ const output = {
   arch: process.arch,
   node: process.version,
   purgeOk: purge,
+  parkWindows,
   runs,
   results,
 };

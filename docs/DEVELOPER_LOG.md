@@ -62,6 +62,18 @@ Windows 未测。
 
 ---
 
+## 2026-12-15 — 预览分支接到拆包后的 main，并重测基线
+
+`perf/lazy-engine-chunks` 以快进合进 `main`（`9d34952`..`5788c7f`），五个提交都还在，没有 squash，也没有推送。`feature/preview-mode` 用 rebase 接到这个 `main` 上。这条分支之前只有三个未推送的提交，rebase 之后仍是一条直线。
+
+冲突在 `lib.rs`、`main.rs` 和 `DEVELOPER_LOG.md`。`vite.config.ts` 自动合上了：保留 `codeSplitting` 分组（`includeDependenciesRecursively: false`、`strictExecutionOrder`），同时保留 `manifest` 和 `index.html` / `preview.html` 两个入口。
+
+预览入口静态图是 3 个文件、5368 字节：`preview-*.js`、`rolldown-runtime-*.js`、`core-*.js`。没有 React、Vue、Milkdown、CodeMirror、SuperDoc、EmbedPDF，也没有 `vendor-*` 或主应用的 `desktop-*.js`。`check:chunks` 通过，主文档入口的静态图里没有 EmbedPDF / SuperDoc。主文档的 HTML 脚本名是 `main-*.js`，大块仍叫 `desktop-*.js`。检查脚本改成沿 manifest 的静态 `imports` 往下走，不再只看一层。
+
+新基线在 [PREVIEW_BASELINE.md](./PREVIEW_BASELINE.md)。空窗口冷启动 `webview_finished` 中位 764 ms，热启动 753 ms。屏幕上的 `fixtures/sample.md`，`first_screen` 冷启动中位 988 ms（5 次里 1 次 45 秒内没出现），热启动中位 1030 ms（同样 1 次没出现）。`purge` 失败。没有开始阶段 1A。
+
+---
+
 ## 2026-12-15 — 首屏不再下载 PDF / DOCX 引擎
 
 **文档：** [LAZY_ENGINE_CHUNKS.md](./LAZY_ENGINE_CHUNKS.md)。
