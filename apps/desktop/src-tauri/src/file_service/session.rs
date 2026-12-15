@@ -90,6 +90,22 @@ struct FileSession {
     last_saved_edit_generation: u64,
     backup_created: bool,
     read_only: bool,
+    // A loading editor can read through this alias. The path still has one owner.
+    pending_editor: Option<String>,
+}
+
+fn readable<'a>(
+    sessions: &'a HashMap<String, FileSession>,
+    id: &str,
+) -> Result<&'a FileSession, SessionError> {
+    sessions
+        .get(id)
+        .or_else(|| {
+            sessions
+                .values()
+                .find(|s| s.pending_editor.as_deref() == Some(id))
+        })
+        .ok_or(SessionError::NotFound)
 }
 
 pub struct FileSessionStore {
@@ -153,16 +169,41 @@ impl FileSessionStore {
         self.open_path_mode(path, true)
     }
 
-    pub fn set_writable(&self, file_id: &str) -> Result<(), SessionError> {
+    pub(crate) fn reserve_editor(&self, preview: &str) -> Result<String, SessionError> {
         let mut sessions = self.sessions.lock().unwrap();
-        let session = sessions.get_mut(file_id).ok_or(SessionError::NotFound)?;
-        session.read_only = false;
+        let session = sessions
+            .get_mut(preview)
+            .filter(|s| s.read_only && s.pending_editor.is_none())
+            .ok_or(SessionError::NotFound)?;
+        let id = Uuid::new_v4().to_string();
+        session.pending_editor = Some(id.clone());
+        Ok(id)
+    }
+
+    pub(crate) fn finish_editor(
+        &self,
+        preview: &str,
+        editor: &str,
+        commit: bool,
+    ) -> Result<(), SessionError> {
+        let mut sessions = self.sessions.lock().unwrap();
+        let session = sessions
+            .get_mut(preview)
+            .filter(|s| s.read_only && s.pending_editor.as_deref() == Some(editor))
+            .ok_or(SessionError::NotFound)?;
+        session.pending_editor = None;
+        if commit {
+            // Rekey and enable writes under the same lock. The preview id expires here.
+            let mut session = sessions.remove(preview).unwrap();
+            session.read_only = false;
+            sessions.insert(editor.to_string(), session);
+        }
         Ok(())
     }
 
     pub fn is_read_only(&self, file_id: &str) -> Result<bool, SessionError> {
         let sessions = self.sessions.lock().unwrap();
-        let session = sessions.get(file_id).ok_or(SessionError::NotFound)?;
+        let session = readable(&sessions, file_id)?;
         Ok(session.read_only)
     }
 
@@ -218,21 +259,21 @@ impl FileSessionStore {
                 last_saved_edit_generation: 0,
                 backup_created: false,
                 read_only,
+                pending_editor: None,
             },
         );
         Ok(dto)
     }
 
     pub fn read_bytes(&self, file_id: &str) -> Result<Vec<u8>, SessionError> {
-        let sessions = self.sessions.lock().unwrap();
-        let session = sessions.get(file_id).ok_or(SessionError::NotFound)?;
-        let bytes = std::fs::read(&session.path)?;
-        Ok(bytes)
+        // Slow reads must not hold the session lock needed to cancel a transfer.
+        let path = self.path_for_session(file_id)?;
+        Ok(std::fs::read(path)?)
     }
 
     pub fn peek_meta(&self, file_id: &str) -> Result<OpenedFileDto, SessionError> {
         let sessions = self.sessions.lock().unwrap();
-        let session = sessions.get(file_id).ok_or(SessionError::NotFound)?;
+        let session = readable(&sessions, file_id)?;
         Ok(OpenedFileDto {
             file_id: file_id.to_string(),
             display_name: session.display_name.clone(),
@@ -412,7 +453,7 @@ impl FileSessionStore {
 
     pub fn path_for_session(&self, file_id: &str) -> Result<PathBuf, SessionError> {
         let sessions = self.sessions.lock().unwrap();
-        let session = sessions.get(file_id).ok_or(SessionError::NotFound)?;
+        let session = readable(&sessions, file_id)?;
         Ok(session.path.clone())
     }
 

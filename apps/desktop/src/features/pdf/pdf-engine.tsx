@@ -64,6 +64,7 @@ const plugins = [
 ];
 
 interface PdfSpikeProps {
+  onLoadResult?: (ready: boolean) => void;
   file: OpenedFile;
   bytes: Uint8Array;
   locale: Locale;
@@ -81,7 +82,19 @@ interface PdfSpikeProps {
   thumbHost?: HTMLElement | null;
 }
 
+function DocumentResult({
+  report,
+  ready,
+}: {
+  report: (ok: boolean) => void;
+  ready: boolean;
+}) {
+  useEffect(() => report(ready), [report, ready]);
+  return null;
+}
+
 export function PdfSpike({
+  onLoadResult,
   file,
   bytes,
   locale,
@@ -96,6 +109,9 @@ export function PdfSpike({
   showThumbnails = false,
   thumbHost = null,
 }: PdfSpikeProps) {
+  const failed = onLoadResult
+    ? () => <DocumentResult report={onLoadResult} ready={false} />
+    : undefined;
   const initialDocuments = useMemo(
     () => [
       {
@@ -124,7 +140,12 @@ export function PdfSpike({
         initialDocuments={initialDocuments}
       >
         <div className="pdf-stage-wrap">
-          <DocumentGate fallback={<p className="pdf-loading">{t(locale, "pdfLoading")}</p>}>
+          <DocumentGate
+            error={failed}
+            locked={failed}
+            fallback={<p className="pdf-loading">{t(locale, "pdfLoading")}</p>}
+          >
+            {onLoadResult && <DocumentResult report={onLoadResult} ready />}
             <PdfDocumentUi
               locale={locale}
               findQuery={findQuery}

@@ -1,8 +1,9 @@
 //! Preview and main window lifecycle. Paths are not logged.
 
+mod handoff;
 pub mod reader;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -129,24 +130,19 @@ pub struct PreviewDelivery {
     pub asset_url: Option<String>,
 }
 
+#[derive(Default)]
 struct ShellInner {
     book: WindowBook,
     slots: HashMap<String, HandshakeSlot>,
     visible: HashSet<String>,
     prefs: OpenPreferences,
     prefs_path: PathBuf,
-    pending_editor: Option<String>,
-}
-
-struct HandoffWait {
-    preview_label: String,
-    close_on_paint: bool,
+    handoffs: VecDeque<handoff::Wait>,
 }
 
 pub struct ShellState {
     inner: Mutex<ShellInner>,
     assets: Arc<Mutex<AssetGate>>,
-    handoffs: Mutex<HashMap<String, HandoffWait>>,
 }
 
 fn shell_log(line: &str) {
@@ -181,15 +177,11 @@ pub fn install(app: &AppHandle, assets: Arc<Mutex<AssetGate>>) {
     let prefs = preferences::load(&prefs_path);
     app.manage(Arc::new(ShellState {
         inner: Mutex::new(ShellInner {
-            book: WindowBook::default(),
-            slots: HashMap::new(),
-            visible: HashSet::new(),
             prefs,
             prefs_path,
-            pending_editor: None,
+            ..Default::default()
         }),
         assets,
-        handoffs: Mutex::new(HashMap::new()),
     }));
 }
 
@@ -226,17 +218,11 @@ pub fn on_preview_drop(app: &AppHandle, label: &str, paths: Vec<PathBuf>) {
 }
 
 pub fn preview_owns_file(app: &AppHandle, label: &str, file_id: &str) -> bool {
-    if !is_preview_label(label) {
-        return true;
-    }
-    shell(app)
-        .inner
-        .lock()
-        .unwrap()
-        .slots
-        .get(label)
-        .and_then(|slot| slot.file_id.as_deref())
-        == Some(file_id)
+    label == "main" || owns_preview(&shell(app).inner.lock().unwrap().slots, label, file_id)
+}
+
+fn owns_preview(slots: &HashMap<String, HandshakeSlot>, label: &str, id: &str) -> bool {
+    is_preview_label(label) && slots.get(label).is_some_and(|slot| reader::owns(slot, id))
 }
 
 fn is_preview_label(label: &str) -> bool {
@@ -417,12 +403,7 @@ fn show_window(app: &AppHandle, label: &str, reason: &str) {
             .get(label)
             .and_then(|slot| slot.file_id.clone());
         if let Some(file_id) = file_id {
-            let sessions = app.state::<AppState>();
-            let already = matches!(sessions.sessions.is_read_only(&file_id), Ok(false));
-            if !already {
-                let _ = sessions.sessions.set_writable(&file_id);
-            }
-            begin_handoff(app, label, file_id, already);
+            let _ = handoff::begin(app, label, &file_id);
             shell_log("handoff_probe");
         }
     }
@@ -455,7 +436,7 @@ fn focus_editor(app: &AppHandle, path: &Path) {
         return;
     };
     let _ = create_main(app, "focus");
-    let _ = app.emit("editor-focus", file_id);
+    let _ = app.emit_to("main", "editor-focus", file_id);
     shell_log("editor_focus");
 }
 
@@ -466,7 +447,7 @@ fn open_in_main(app: &AppHandle, path: PathBuf) {
         return;
     };
     if app.get_webview_window("main").is_some() {
-        let _ = app.emit("editor-handoff", dto.file_id);
+        let _ = app.emit_to("main", "editor-focus", dto.file_id);
     } else {
         sessions
             .pending_open_paths
@@ -535,6 +516,7 @@ pub fn note_signal(app: &AppHandle, label: &str, kind: &str) {
 
 pub fn forget_window(app: &AppHandle, label: &str) {
     if let Some(state) = app.try_state::<Arc<ShellState>>() {
+        handoff::cancel_window(app, label);
         let mut inner = state.inner.lock().unwrap();
         inner.book.forget(label);
         if let Some(id) = inner.slots.remove(label).and_then(|slot| slot.file_id) {
@@ -569,54 +551,6 @@ pub fn preview_signal(app: AppHandle, window: WebviewWindow, kind: String) {
         return;
     }
     note_signal(&app, window.label(), &kind);
-}
-
-fn handoff_closes_preview(event: &str) -> bool {
-    event == "painted"
-}
-
-fn begin_handoff(app: &AppHandle, preview_label: &str, file_id: String, already_editor: bool) {
-    let state = shell(app);
-    if app.get_webview_window("main").is_none() {
-        state.inner.lock().unwrap().pending_editor = Some(file_id.clone());
-    }
-    state.handoffs.lock().unwrap().insert(
-        file_id.clone(),
-        HandoffWait {
-            preview_label: preview_label.to_string(),
-            close_on_paint: true,
-        },
-    );
-    let event = if already_editor {
-        "editor-focus"
-    } else {
-        "editor-handoff"
-    };
-    let _ = app.emit(event, &file_id);
-    let _ = create_main(app, "handoff");
-    let app = app.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(HANDOFF_TIMEOUT);
-        let state = shell(&app);
-        if state.handoffs.lock().unwrap().remove(&file_id).is_some() {
-            shell_log("handoff_timeout");
-        }
-    });
-}
-
-fn finish_handoff(app: &AppHandle, file_id: &str, event: &str) {
-    let state = shell(app);
-    let Some(wait) = state.handoffs.lock().unwrap().remove(file_id) else {
-        return;
-    };
-    if handoff_closes_preview(event) && wait.close_on_paint {
-        if let Some(window) = app.get_webview_window(&wait.preview_label) {
-            let _ = window.destroy();
-        }
-        shell_log("handoff_closed_preview");
-    } else {
-        shell_log(&format!("handoff_keep_preview event={event}"));
-    }
 }
 
 #[tauri::command]
@@ -666,22 +600,16 @@ pub fn set_open_preference(
 }
 
 #[tauri::command]
-pub fn open_in_editor(
+pub async fn open_in_editor(
     app: AppHandle,
     window: WebviewWindow,
     file_id: String,
     anchor: Option<u32>,
 ) -> Result<(), String> {
-    if !is_preview_label(window.label()) {
-        return Err("not allowed".to_string());
-    }
+    let path = reader::document(&window, &file_id)?;
     let sessions = app.state::<AppState>();
-    let path = sessions
-        .sessions
-        .path_for_session(&file_id)
-        .map_err(|_| "not allowed".to_string())?;
     let format = DocumentFormat::from_path(&path);
-    let heading_count = if format == DocumentFormat::Markdown {
+    let heading_count = if anchor.is_some() && format == DocumentFormat::Markdown {
         let bytes = sessions
             .sessions
             .read_bytes(&file_id)
@@ -695,36 +623,51 @@ pub fn open_in_editor(
         shell_log("handoff_rejected_anchor");
         return Err("anchor out of range".to_string());
     }
-    let already_editor = matches!(sessions.sessions.is_read_only(&file_id), Ok(false));
-    if !already_editor {
-        sessions
-            .sessions
-            .set_writable(&file_id)
-            .map_err(|_| "not allowed".to_string())?;
+    let mut result = handoff::begin(&app, window.label(), &file_id)?;
+    match result.recv().await {
+        Some(true) => Ok(()),
+        _ => Err("handoff failed".into()),
     }
-    begin_handoff(&app, window.label(), file_id, already_editor);
-    shell_log(if already_editor {
-        "handoff_focus"
-    } else {
-        "handoff_open"
-    });
+}
+
+#[tauri::command]
+pub async fn editor_painted(
+    app: AppHandle,
+    window: WebviewWindow,
+    file_id: String,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("not allowed".into());
+    }
+    // Manual timeout probe: suspend only the first acknowledgement, never the UI.
+    #[cfg(debug_assertions)]
+    {
+        static DELAYED: AtomicBool = AtomicBool::new(false);
+        if std::env::var("YWORLD_PREVIEW_DELAY_ACK_ONCE").as_deref() == Ok("1")
+            && !DELAYED.swap(true, Ordering::SeqCst)
+        {
+            let _ = tauri::async_runtime::spawn_blocking(|| {
+                std::thread::sleep(HANDOFF_TIMEOUT + Duration::from_secs(5));
+            })
+            .await;
+        }
+    }
+    if handoff::finish(&app, &file_id, true) != Some(true) {
+        return Err("handoff expired".into());
+    }
     Ok(())
 }
 
 #[tauri::command]
-pub fn editor_painted(app: AppHandle, file_id: String) -> Result<(), String> {
-    finish_handoff(&app, &file_id, "painted");
-    Ok(())
+pub fn editor_handoff_failed(app: AppHandle, window: WebviewWindow, file_id: String) {
+    if window.label() == "main" {
+        handoff::finish(&app, &file_id, false);
+    }
 }
 
 #[tauri::command]
-pub fn editor_handoff_failed(app: AppHandle, file_id: String) {
-    finish_handoff(&app, &file_id, "failed");
-}
-
-#[tauri::command]
-pub fn take_editor_handoff(app: AppHandle) -> Option<String> {
-    shell(&app).inner.lock().unwrap().pending_editor.take()
+pub fn take_editor_handoff(app: AppHandle, window: WebviewWindow) -> Option<String> {
+    shell(&app).inner.lock().unwrap().claim(window.label())
 }
 
 #[tauri::command]
@@ -733,14 +676,14 @@ pub fn reveal_in_finder(
     window: WebviewWindow,
     file_id: String,
 ) -> Result<(), String> {
-    if !is_preview_label(window.label()) && window.label() != "main" {
-        return Err("not allowed".to_string());
-    }
-    let sessions = app.state::<AppState>();
-    let path = sessions
-        .sessions
-        .path_for_session(&file_id)
-        .map_err(|_| "not allowed".to_string())?;
+    let path = if window.label() == "main" {
+        app.state::<AppState>()
+            .sessions
+            .path_for_session(&file_id)
+            .map_err(|_| "not allowed")?
+    } else {
+        reader::document(&window, &file_id)?
+    };
     reveal_path(&path)
 }
 
@@ -779,8 +722,30 @@ fn reveal_path(path: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::handoff_closes_preview;
     use super::WindowBook;
+
+    #[test]
+    fn ownership_requires_delivery_and_tracks_navigation_and_destruction() {
+        let mut slots = std::collections::HashMap::new();
+        let slot = super::HandshakeSlot {
+            file_id: Some("a".into()),
+            ..Default::default()
+        };
+        slots.insert("pv1".into(), slot);
+        assert!(!super::owns_preview(&slots, "pv1", "a"));
+        let slot = slots.get_mut("pv1").unwrap();
+        slot.ready = true;
+        slot.deliver().unwrap();
+        assert!(super::owns_preview(&slots, "pv1", "a"));
+        assert!(!super::owns_preview(&slots, "pv2", "a"));
+        assert!(!super::owns_preview(&slots, "main", "a"));
+        assert!(!super::owns_preview(&slots, "pv1", "fake"));
+        slots.get_mut("pv1").unwrap().file_id = Some("b".into());
+        assert!(!super::owns_preview(&slots, "pv1", "a"));
+        assert!(super::owns_preview(&slots, "pv1", "b"));
+        slots.remove("pv1");
+        assert!(!super::owns_preview(&slots, "pv1", "b"));
+    }
 
     #[test]
     fn failed_preview_window_is_registered_without_a_path() {
@@ -793,13 +758,5 @@ mod tests {
         book.forget("pe0");
         assert!(!book.contains("pe0"));
         assert!(book.contains("pv1"));
-    }
-
-    #[test]
-    fn handoff_closes_preview_only_after_paint() {
-        assert!(handoff_closes_preview("painted"));
-        assert!(!handoff_closes_preview("failed"));
-        assert!(!handoff_closes_preview("timeout"));
-        assert!(!handoff_closes_preview("focus"));
     }
 }

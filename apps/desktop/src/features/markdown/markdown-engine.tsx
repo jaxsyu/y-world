@@ -87,6 +87,7 @@ export interface MarkdownFormatApi {
 }
 
 interface MarkdownSpikeProps {
+  onLoadResult?: (ready: boolean) => void;
   file: OpenedFile;
   locale: Locale;
   resolvedTheme: MarkdownResolvedTheme;
@@ -237,6 +238,7 @@ function applySource(view: EditorView, action: MarkdownFormatAction) {
 }
 
 export function MarkdownSpike({
+  onLoadResult,
   file,
   locale,
   resolvedTheme,
@@ -391,18 +393,26 @@ export function MarkdownSpike({
         onChangeRef.current(next, info.origins);
       });
     });
-    void crepe.create().then(() => {
-      if (fileIdRef.current !== openFileId || crepeRef.current !== crepe) {
-        return;
-      }
-      crepeReadyRef.current = true;
-      applyCrepeCodeTheme(crepe, resolvedThemeRef.current);
-      requestAnimationFrame(() => {
+    void crepe
+      .create()
+      .then(() => {
+        if (fileIdRef.current !== openFileId || crepeRef.current !== crepe) {
+          return;
+        }
+        crepeReadyRef.current = true;
+        applyCrepeCodeTheme(crepe, resolvedThemeRef.current);
+        onLoadResult?.(true);
         requestAnimationFrame(() => {
-          perfMark("first_screen");
+          requestAnimationFrame(() => {
+            perfMark("first_screen");
+          });
         });
+      })
+      .catch((error: unknown) => {
+        if (crepeRef.current !== crepe) return;
+        if (!onLoadResult) throw error;
+        onLoadResult(false);
       });
-    });
 
     return () => {
       unbindMermaid();
@@ -471,6 +481,7 @@ export function MarkdownSpike({
       },
     });
     sourceViewRef.current = view;
+    onLoadResult?.(true);
     return () => {
       view.destroy();
       sourceViewRef.current = null;

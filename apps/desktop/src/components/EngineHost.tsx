@@ -1,4 +1,6 @@
 import {
+  Component,
+  type ReactNode,
   lazy,
   Suspense,
   useCallback,
@@ -69,6 +71,7 @@ const PdfSpike = lazy(() => {
 });
 
 interface EngineHostProps {
+  onLoadResult?: (ready: boolean) => void;
   file: OpenedFile;
   isActive?: boolean;
   locale: Locale;
@@ -94,7 +97,38 @@ interface EngineHostProps {
   onRegisterFormat?: (api: MarkdownFormatApi | null) => void;
 }
 
-export function EngineHost({
+// Catch import / mount errors for a provisional tab without unmounting
+// unrelated editors. Keep the wrapper stable when the transfer commits.
+class LoadBoundary extends Component<{
+  children: ReactNode;
+  onLoadResult?: (ready: boolean) => void;
+}> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: Error) {
+    if (!this.props.onLoadResult) throw error;
+    this.props.onLoadResult(false);
+  }
+
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+export function EngineHost(props: EngineHostProps) {
+  return (
+    <LoadBoundary onLoadResult={props.onLoadResult}>
+      <DocumentHost {...props} />
+    </LoadBoundary>
+  );
+}
+
+function DocumentHost({
+  onLoadResult,
   file,
   isActive = true,
   locale,
@@ -113,6 +147,9 @@ export function EngineHost({
   onFindCount,
   onRegisterFormat,
 }: EngineHostProps) {
+  const resultRef = useRef(onLoadResult);
+  resultRef.current = onLoadResult;
+  const reportLoad = useCallback((ok: boolean) => resultRef.current?.(ok), []);
   const [bytes, setBytes] = useState<Uint8Array | null>(null);
   const [markdownBody, setMarkdownBody] = useState("");
   const [frontMatter, setFrontMatter] = useState<string | null>(null);
@@ -178,6 +215,7 @@ export function EngineHost({
             const decoded = decodeMarkdownBytes(data);
             if (!decoded.ok) {
               setEncodingError(true);
+              resultRef.current?.(false);
               return;
             }
             const split = splitFrontMatter(decoded.text);
@@ -195,6 +233,7 @@ export function EngineHost({
         }
       } catch (e) {
         if (!cancelled) {
+          resultRef.current?.(false);
           setError(e instanceof Error ? e.message : String(e));
         }
       }
@@ -471,6 +510,7 @@ export function EngineHost({
     <div className="engine-host">
       {file.format === "markdown" ? (
         <MarkdownSpike
+          onLoadResult={onLoadResult ? reportLoad : undefined}
           key={file.fileId}
           file={file}
           locale={locale}
@@ -511,6 +551,7 @@ export function EngineHost({
         <Suspense fallback={<p>{t(locale, "loading")}</p>}>
           <EngineMounted phase="pdf_mounted" />
           <PdfSpike
+            onLoadResult={onLoadResult ? reportLoad : undefined}
             file={file}
             bytes={bytes}
             locale={locale}

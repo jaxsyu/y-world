@@ -8,18 +8,17 @@ fn preview_label(label: &str) -> bool {
     label.starts_with("pv") || label.starts_with("pe")
 }
 
+fn write_allowed(label: &str, sessions: &FileSessionStore, file_id: Option<&str>) -> bool {
+    !preview_label(label) && file_id.is_none_or(|id| matches!(sessions.is_read_only(id), Ok(false)))
+}
+
 fn reject_write(
     window: &WebviewWindow,
     state: &AppState,
     file_id: Option<&str>,
 ) -> Result<(), String> {
-    if preview_label(window.label()) {
+    if !write_allowed(window.label(), &state.sessions, file_id) {
         return Err("not allowed".to_string());
-    }
-    if let Some(file_id) = file_id {
-        if state.sessions.is_read_only(file_id).unwrap_or(false) {
-            return Err("not allowed".to_string());
-        }
     }
     Ok(())
 }
@@ -431,5 +430,30 @@ pub fn init_state(app: &AppHandle) -> AppState {
         recovery: Arc::new(RecoveryStore::new(recovery_root)),
         recents: Arc::new(RecentsStore::new(base)),
         pending_open_paths: Mutex::new(vec![]),
+    }
+}
+
+#[cfg(test)]
+mod handoff_tests {
+    use super::*;
+
+    #[test]
+    fn writes_fail_closed_for_preview_pending_cancelled_and_expired_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.md");
+        std::fs::write(&path, b"text").unwrap();
+        let sessions = FileSessionStore::new(dir.path().join("backups"));
+        let id = sessions.open_preview(path).unwrap().file_id;
+        let first = sessions.reserve_editor(&id).unwrap();
+        assert!(!write_allowed("pv1", &sessions, None));
+        assert!(!write_allowed("main", &sessions, Some(&id)));
+        assert!(!write_allowed("main", &sessions, Some(&first)));
+        sessions.finish_editor(&id, &first, false).unwrap();
+        assert!(!write_allowed("main", &sessions, Some(&first)));
+        let next = sessions.reserve_editor(&id).unwrap();
+        sessions.finish_editor(&id, &next, true).unwrap();
+        assert!(!write_allowed("main", &sessions, Some(&id)));
+        assert!(!write_allowed("pv1", &sessions, Some(&next)));
+        assert!(write_allowed("main", &sessions, Some(&next)));
     }
 }

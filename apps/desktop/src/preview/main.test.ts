@@ -80,9 +80,27 @@ it("boots via the preview handshake, searches across markup and clears on naviga
   get("plus").click();
   expect(localStorage.getItem("yw-preview-zoom")).toBe("110");
   get("reset").click();
+  let reject!: () => void;
+  calls.mockReturnValueOnce(
+    new Promise((_, fail) => {
+      reject = fail;
+    }),
+  );
   get("edit").click();
+  get("edit").click();
+  expect(
+    calls.mock.calls.filter(([name]) => name === "open_in_editor"),
+  ).toHaveLength(1);
   expect(calls).toHaveBeenCalledWith("open_in_editor", { fileId: "one" });
   (get("forward") as HTMLButtonElement).disabled = false;
+  get("forward").click();
+  expect(calls).not.toHaveBeenCalledWith("preview_navigate", expect.anything());
+  reject();
+  await vi.waitFor(() =>
+    expect((get("edit") as HTMLButtonElement).disabled).toBe(false),
+  );
+  expect(get("notice").textContent).toContain("预览窗口仍在");
+  expect(old.isConnected).toBe(true);
   calls.mockResolvedValueOnce({ focused: true });
   get("forward").click();
   await vi.waitFor(() =>

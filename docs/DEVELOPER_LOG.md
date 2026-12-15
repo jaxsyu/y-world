@@ -4,6 +4,25 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ---
 
+## 2026-12-16 — 预览阶段 1C 的会话校验与编辑交接通过 macOS 验收
+
+风险档为高，分支 `feature/preview-mode`。未新增依赖或命令，未调整 capability、ACL、插件权限、保存和恢复逻辑。
+
+- `open_in_editor` 和预览窗口的 `reveal_in_finder` 复用只读文档校验。Rust 按窗口当前已投递的文件校验归属，拒绝跨窗口、过期或伪造的 ID。
+- 交接期间，主窗口用本次请求独有的只读 ID 加载文件。Rust 按顺序投递请求，确认成功后在同一把锁下替换会话 ID 并允许编辑，再关闭对应预览。加载失败或 15 秒超时会撤销临时 ID，清理临时标签，保留原预览供重试。迟到确认无法影响下一次交接。
+- 主窗口在目标标签激活、Markdown 编辑器初始化完成或 PDF 文档就绪后才确认。链接指向已有编辑标签时直接聚焦，保留未保存内容。PDF 验收仅覆盖交接到主窗口的批注引擎。
+
+**检查与验收**
+
+- `pnpm typecheck`、`pnpm lint` 和 `pnpm test` 通过。Vitest 25 个文件共 97 项通过。ESLint 保留 1 条已有的 Markdown 引擎 React Fast Refresh 警告。
+- `cargo test --offline --locked` 48 项通过，覆盖会话归属、写入拒绝、失败重试、迟到确认与多窗口排队。`cargo clippy --offline --locked --all-targets -- -D warnings` 通过。
+- Apple M1、macOS 15.8.4 arm64，`pnpm build --debug --bundles app` 使用独立标识 `app.yworld.preview1c.handoff` 打包成功。Vite 生产构建测量 1 次，冷启动与热启动不适用。预览入口隔离检查通过，静态 JS 210,138 字节，gzip 66,758 字节，均在原预算内。动态 spike 块单列为 2,099 字节，gzip 1,090 字节。
+- 用户确认 `Yworld 1C.app` 的 8 项人工验收全部通过，覆盖冷启动、已有主窗口、读取失败恢复、超时重试与迟到确认、连续点击、两个预览分别交接、聚焦未保存标签和 PDF 进入批注。超时场景使用仅调试构建支持的 `YWORLD_PREVIEW_DELAY_ACK_ONCE=1`，将首次确认延迟 20 秒。
+
+按设计方案 §9，本轮 macOS 阶段一验收完成。Windows、macOS 12 和 release 构建未测。[解析差异表](./PREVIEW_PARSE_DIFF.md) 中的公式与 HTML 边界仍待修。
+
+---
+
 ## 2026-12-16 — 阶段 1B 的 macOS 人工验收通过
 
 用户确认 8 项手工验收全部通过。首轮通过第 2、3、5、6、8 项，第 1、4、7 项使用独立调试包 `Yworld 1B Retest.app` 复测通过。

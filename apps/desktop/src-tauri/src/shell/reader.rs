@@ -14,21 +14,13 @@ use tauri_plugin_opener::OpenerExt;
 const DENIED: &str = "not allowed";
 type Result<T> = std::result::Result<T, &'static str>;
 
-fn owns(slot: &HandshakeSlot, id: &str) -> bool {
-    slot.delivered && slot.file_id.as_deref() == Some(id)
+pub(super) fn owns(slot: &HandshakeSlot, id: &str) -> bool {
+    slot.ready && slot.delivered && slot.file_id.as_deref() == Some(id)
 }
 
-fn document(window: &WebviewWindow, id: &str) -> Result<PathBuf> {
+pub(super) fn document(window: &WebviewWindow, id: &str) -> Result<PathBuf> {
     let app = window.app_handle();
-    if !is_preview_label(window.label())
-        || !shell(app)
-            .inner
-            .lock()
-            .unwrap()
-            .slots
-            .get(window.label())
-            .is_some_and(|slot| owns(slot, id))
-    {
+    if !is_preview_label(window.label()) || !super::preview_owns_file(app, window.label(), id) {
         return Err(DENIED);
     }
     let state = app.state::<AppState>();
@@ -160,6 +152,9 @@ pub fn preview_navigate(
         .get(label)
         .filter(|s| owns(s, &file_id))
         .ok_or(DENIED)?;
+    if inner.handoffs.iter().any(|wait| wait.label == label) {
+        return Err(DENIED);
+    }
     let visit = slot.history.target(action, &current, href.as_deref())?;
     let key = path_key(&visit.path);
     let in_editor = sessions

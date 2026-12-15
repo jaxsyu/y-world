@@ -15,6 +15,7 @@ import {
   type ThemeMode,
 } from "@/app/theme";
 import { loadLocale, saveLocale, t, type Locale } from "@/app/i18n";
+import { EditorHandoff, focusEditor } from "@/app/editor-handoff";
 import { useAppStore } from "@/app/store";
 import {
   adoptDiskBaseline,
@@ -29,8 +30,6 @@ import {
   pickSavePath,
   registerPaths,
   takeEditorHandoff,
-  editorHandoffFailed,
-  editorPainted,
   editorReady,
   getFileMeta,
   takePendingOpenPaths,
@@ -63,22 +62,6 @@ import { RecoveryModal } from "./RecoveryModal";
 import { WorkspaceHeader } from "./WorkspaceHeader";
 import { WorkspaceSidebar } from "./WorkspaceSidebar";
 import { MarkdownFormatBar } from "./MarkdownFormatBar";
-
-async function acceptEditorHandoff(
-  fileId: string,
-  addOpened: (files: Awaited<ReturnType<typeof getFileMeta>>[]) => void,
-): Promise<void> {
-  try {
-    const meta = await getFileMeta(fileId);
-    addOpened([meta]);
-    await new Promise<void>((resolve) => {
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-    });
-    await editorPainted(fileId);
-  } catch {
-    await editorHandoffFailed(fileId);
-  }
-}
 
 function previewSpikeShell(): boolean {
   const flag = (globalThis as { __YWORLD_SPIKE__?: number }).__YWORLD_SPIKE__;
@@ -228,7 +211,9 @@ export function AppShell() {
   const requestWindowCloseRef = useRef<() => void>(() => {});
   const closeIntentRef = useRef<"quit" | "window">("quit");
   const allowCloseRef = useRef(false);
-  const handoffSeenRef = useRef(new Set<string>());
+  const [loadingId, setLoadingId] = useState<string | null>(null);
+  const [handoff] = useState(() => new EditorHandoff(setLoadingId));
+  useEffect(() => useAppStore.subscribe(handoff.checkActive), [handoff]);
   const bytesGetterRef = useRef<(() => Promise<Uint8Array | null>) | null>(
     null,
   );
@@ -435,16 +420,6 @@ export function AppShell() {
           }
         } catch {
           /* Spike commands exist only in the spike process. */
-        }
-      } else {
-        try {
-          const fileId = await takeEditorHandoff();
-          if (fileId && !handoffSeenRef.current.has(fileId)) {
-            handoffSeenRef.current.add(fileId);
-            await acceptEditorHandoff(fileId, addOpened);
-          }
-        } catch {
-          /* The handoff command is absent outside the desktop shell. */
         }
       }
       const pending = await takePendingOpenPaths();
@@ -975,40 +950,37 @@ export function AppShell() {
     let unlistenHandoff: (() => void) | undefined;
     let unlistenFocus: (() => void) | undefined;
     let cancelledQuit = false;
-    const onHandoff = (fileId: unknown) => {
-      if (typeof fileId !== "string" || handoffSeenRef.current.has(fileId)) {
-        return;
-      }
-      handoffSeenRef.current.add(fileId);
-      void acceptEditorHandoff(fileId, (files) => {
-        useAppStore.getState().addOpened(files);
-      });
-    };
-    void listen<string>("editor-handoff", (event) => onHandoff(event.payload)).then(
-      (fn) => {
-        if (cancelledQuit) {
-          fn();
-          return;
-        }
-        unlistenHandoff = fn;
+    let unlistenCancel: (() => void) | undefined;
+    const target = { target: "main" };
+    if (!previewSpikeShell()) {
+      void (async () => {
+        const cancel = await listen<string>(
+          "editor-handoff-cancelled",
+          ({ payload }) => handoff.cancel(payload),
+          target,
+        );
+        if (cancelledQuit) return cancel();
+        unlistenCancel = cancel;
+        const wake = await listen(
+          "editor-handoff",
+          () => void handoff.wake(),
+          target,
+        );
+        if (cancelledQuit) return wake();
+        unlistenHandoff = wake;
+        await handoff.wake();
+      })();
+    }
+    void listen<string>(
+      "editor-focus",
+      ({ payload }) => {
+        void focusEditor(payload).catch(() => {});
       },
-    );
-    void listen<string>("editor-focus", ({ payload }) => {
-      const state = useAppStore.getState();
-      if (state.files.some((file) => file.fileId === payload)) {
-        state.setActive(payload);
-      } else {
-        onHandoff(payload);
-      }
-    }).then(
-      (fn) => {
-        if (cancelledQuit) {
-          fn();
-          return;
-        }
-        unlistenFocus = fn;
-      },
-    );
+      target,
+    ).then((fn) => {
+      if (cancelledQuit) return fn();
+      unlistenFocus = fn;
+    });
     void listen("app-quit-requested", () => {
       requestAppQuitRef.current();
     }).then((fn) => {
@@ -1023,8 +995,9 @@ export function AppShell() {
       unlistenQuit?.();
       unlistenHandoff?.();
       unlistenFocus?.();
+      unlistenCancel?.();
     };
-  }, []);
+  }, [handoff]);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -1312,6 +1285,7 @@ export function AppShell() {
                 ) : (
                   files.map((file) => {
                     const isActive = file.fileId === activeFileId;
+                    const loading = file.fileId === loadingId;
                     const tab = tabs.find(
                       (item) => item.fileId === file.fileId,
                     );
@@ -1333,8 +1307,14 @@ export function AppShell() {
                         key={file.fileId}
                         className="engine-host-pane"
                         hidden={!isActive}
+                        inert={loading}
                       >
                         <EngineHost
+                          onLoadResult={
+                            loading
+                              ? (ok) => void handoff.report(file.fileId, ok)
+                              : undefined
+                          }
                           file={file}
                           isActive={isActive}
                           locale={locale}
@@ -1352,7 +1332,7 @@ export function AppShell() {
                             isActive ? setOutlineNavigate : undefined
                           }
                           onRegisterSaveHandler={(handler) => {
-                            if (handler) {
+                            if (handler && !loading) {
                               saveHandlersRef.current.set(file.fileId, handler);
                             } else {
                               saveHandlersRef.current.delete(file.fileId);
@@ -1365,7 +1345,7 @@ export function AppShell() {
                           }}
                           onRegisterBytesGetter={(getter) => {
                             if (isActive) {
-                              bytesGetterRef.current = getter;
+                              bytesGetterRef.current = loading ? null : getter;
                             }
                           }}
                           onRegisterFind={isActive ? registerFind : undefined}
@@ -1381,7 +1361,7 @@ export function AppShell() {
                             isActive ? handlePdfExportCopy : undefined
                           }
                           onRegisterFormat={
-                            isActive ? registerFormat : undefined
+                            isActive && !loading ? registerFormat : undefined
                           }
                         />
                       </div>

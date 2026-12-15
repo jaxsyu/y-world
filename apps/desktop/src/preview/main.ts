@@ -345,12 +345,17 @@ button("reveal").onclick = () =>
   void invoke("reveal_in_finder", { fileId }).catch(() =>
     notice("无法显示文件"),
   );
-function edit() {
+async function edit() {
   if (busy || !fileId) return;
+  busy = true;
+  const title = button("edit").textContent;
+  button("edit").textContent = "正在打开…";
   button("edit").disabled = true;
-  void invoke("open_in_editor", { fileId })
+  await invoke("open_in_editor", { fileId })
     .catch(() => notice("暂时无法打开编辑器，预览窗口仍在"))
     .finally(() => {
+      busy = false;
+      button("edit").textContent = title;
       button("edit").disabled = false;
     });
 }
@@ -368,7 +373,7 @@ el("prompt").onclick = async (e) => {
         : "打开偏好已在其他窗口更改",
     );
     busy = false;
-    if (saved && choice === "edit") edit();
+    if (saved && choice === "edit") await edit();
   } catch {
     notice("保存失败，请重试");
   } finally {
