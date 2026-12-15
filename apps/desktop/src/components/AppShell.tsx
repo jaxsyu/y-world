@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { tabNeedsCloseConfirmation } from "@/app/close-tab";
+import {
+  beginAppQuit,
+  continueAppQuit,
+  tabNeedsCloseConfirmation,
+  unsavedCloseIds,
+} from "@/app/close-tab";
 import {
   applyTheme,
   loadThemeMode,
@@ -14,6 +19,7 @@ import {
   adoptDiskBaseline,
   blankDocxTemplate,
   closeFileSession,
+  exitApp,
   findOpenSession,
   forgetRecent,
   listRecents,
@@ -185,6 +191,10 @@ export function AppShell() {
   const [closeSaveBusy, setCloseSaveBusy] = useState(false);
   const closeSaveBusyRef = useRef(false);
   const pendingCloseIdRef = useRef<string | null>(null);
+  const quittingRef = useRef(false);
+  const quitRemainingRef = useRef<string[]>([]);
+  const exitStartedRef = useRef(false);
+  const requestAppQuitRef = useRef<() => void>(() => {});
   const bytesGetterRef = useRef<(() => Promise<Uint8Array | null>) | null>(
     null,
   );
@@ -421,12 +431,83 @@ export function AppShell() {
     await finishCloseTab(fileId);
   };
 
+  const stopQuit = () => {
+    quittingRef.current = false;
+    quitRemainingRef.current = [];
+  };
+
+  const exitAfterSessions = () => {
+    if (exitStartedRef.current) {
+      return;
+    }
+    exitStartedRef.current = true;
+    stopQuit();
+    void (async () => {
+      const ids = useAppStore.getState().tabs.map((tab) => tab.fileId);
+      for (const fileId of ids) {
+        useAppStore.getState().closeTab(fileId);
+        try {
+          await closeFileSession(fileId);
+        } catch {
+          /* session may already be closed */
+        }
+      }
+      try {
+        await exitApp();
+      } catch {
+        exitStartedRef.current = false;
+      }
+    })();
+  };
+
+  const askQuitFile = (fileId: string) => {
+    useAppStore.getState().setActive(fileId);
+    pendingCloseIdRef.current = fileId;
+    setPendingCloseId(fileId);
+    setCloseSaveBusy(false);
+  };
+
+  const advanceQuit = () => {
+    const step = continueAppQuit(quitRemainingRef.current, "confirm");
+    if (step.kind === "ask") {
+      quitRemainingRef.current = step.remaining;
+      askQuitFile(step.fileId);
+      return;
+    }
+    if (step.kind === "exit") {
+      exitAfterSessions();
+    }
+  };
+
+  const requestAppQuit = () => {
+    if (quittingRef.current || exitStartedRef.current) {
+      return;
+    }
+    const unsaved = unsavedCloseIds(useAppStore.getState().tabs);
+    const current = pendingCloseIdRef.current;
+    if (current) {
+      quittingRef.current = true;
+      quitRemainingRef.current = unsaved.filter((fileId) => fileId !== current);
+      return;
+    }
+    const step = beginAppQuit(unsaved);
+    if (step.kind !== "ask") {
+      exitAfterSessions();
+      return;
+    }
+    quittingRef.current = true;
+    quitRemainingRef.current = step.remaining;
+    askQuitFile(step.fileId);
+  };
+  requestAppQuitRef.current = requestAppQuit;
+
   const cancelPendingClose = () => {
     if (closeSaveBusyRef.current) {
       return;
     }
     pendingCloseIdRef.current = null;
     setPendingCloseId(null);
+    stopQuit();
   };
 
   const discardPendingClose = () => {
@@ -434,9 +515,15 @@ export function AppShell() {
     if (!fileId || closeSaveBusyRef.current) {
       return;
     }
+    const quitting = quittingRef.current;
     pendingCloseIdRef.current = null;
     setPendingCloseId(null);
-    void finishCloseTab(fileId);
+    void (async () => {
+      await finishCloseTab(fileId);
+      if (quitting) {
+        advanceQuit();
+      }
+    })();
   };
 
   const savePendingClose = () => {
@@ -459,9 +546,13 @@ export function AppShell() {
         .getState()
         .tabs.find((item) => item.fileId === fileId);
       if (saved && tab && !tabNeedsCloseConfirmation(tab)) {
+        const quitting = quittingRef.current;
         pendingCloseIdRef.current = null;
         setPendingCloseId(null);
         await finishCloseTab(fileId);
+        if (quitting) {
+          advanceQuit();
+        }
       }
     })();
   };
@@ -776,6 +867,30 @@ export function AppShell() {
   ]);
 
   useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    void getCurrentWindow()
+      .onCloseRequested((event) => {
+        event.preventDefault();
+        requestAppQuitRef.current();
+      })
+      .then((fn) => {
+        if (cancelled) {
+          fn();
+          return;
+        }
+        unlisten = fn;
+      })
+      .catch(() => {
+        /* getCurrentWindow throws when Tauri internals are absent */
+      });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const mod = event.metaKey || event.ctrlKey;
       if (!mod && event.key === "Escape" && useAppStore.getState().findOpen) {
@@ -840,6 +955,10 @@ export function AppShell() {
         if (id) {
           void saveHandlersRef.current.get(id)?.();
         }
+      } else if (key === "q") {
+        event.preventDefault();
+        event.stopPropagation();
+        requestAppQuitRef.current();
       } else if (key === "w" && useAppStore.getState().activeFileId) {
         event.preventDefault();
         event.stopPropagation();

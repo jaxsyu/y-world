@@ -51,6 +51,7 @@ pub fn run() {
             commands::blank_docx_template,
             commands::take_pending_open_paths,
             commands::close_file_session,
+            commands::exit_app,
             commands::write_asset_relative,
             commands::resolve_markdown_asset,
             commands::pick_save_path,

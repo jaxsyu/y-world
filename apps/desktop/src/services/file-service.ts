@@ -130,6 +130,10 @@ export async function closeFileSession(fileId: string): Promise<void> {
   await tauriInvoke("close_file_session", { fileId });
 }
 
+export async function exitApp(): Promise<void> {
+  await tauriInvoke("exit_app");
+}
+
 export async function pickSavePath(
   suggestedName: string,
   extension: string,

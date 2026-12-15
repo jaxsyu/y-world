@@ -220,6 +220,11 @@ pub fn blank_docx_template() -> Vec<u8> {
 }
 
 #[tauri::command]
+pub fn exit_app(app: AppHandle) {
+    app.exit(0);
+}
+
+#[tauri::command]
 pub fn close_file_session(state: State<'_, AppState>, file_id: String) -> Result<(), String> {
     let closed = state.sessions.close_session(&file_id);
     // Intentional close (including "don't save") drops recovery data.
