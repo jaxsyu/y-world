@@ -445,8 +445,11 @@ fn focus_existing_preview(app: &AppHandle, path: &Path) {
             let _ = window.show();
             let _ = window.set_focus();
             shell_log("preview_focus");
+            return;
         }
     }
+    shell_log("preview_reopen");
+    open_preview_window(app, path.to_path_buf(), false);
 }
 
 fn focus_editor(app: &AppHandle, path: &Path) {

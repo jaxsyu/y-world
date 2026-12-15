@@ -4,6 +4,16 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ---
 
+## 2026-12-15 — 预览窗口关掉后再打开同一文件
+
+风险档：中。分支 `feature/preview-mode`。没有改保存、指纹或冲突判定。
+
+关掉预览后，只读会话还在，再打开同一文件会去聚焦那个已经不存在的窗口，所以没有新窗口。窗口还在时仍聚焦它；窗口不在时重新创建预览，日志为 `preview_reopen`。
+
+用户在 Apple M1、macOS 15.8.4 上用重打的调试包 `/tmp/yworld-1a-cargo/debug/bundle/macos/Yworld.app` 手工确认：主窗口留着时再打开文件，预览会出现。提交前 `cargo test --lib --offline` 37 项通过。没有重跑 `clippy`、`lint`、`typecheck`。
+
+---
+
 ## 2026-12-15 — 预览阶段 1A：只读窗口、打开路由、显示信号
 
 风险档：高。分支 `feature/preview-mode`。没有改原子保存、指纹或冲突判定。写命令在预览窗口上于查找会话之前拒绝。没有新增依赖。没有替换 `/Applications/Yworld.app`。Windows 未测。
