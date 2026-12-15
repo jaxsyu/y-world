@@ -3,6 +3,7 @@ mod file_service;
 #[cfg(all(target_os = "macos", not(debug_assertions)))]
 mod macos_dock_icon;
 pub mod perf;
+mod preview_spike;
 mod recents;
 mod recovery;
 
@@ -11,6 +12,19 @@ use tauri::{Manager, RunEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    run_app(false);
+}
+
+pub fn run_preview_spike() {
+    run_app(true);
+}
+
+fn run_app(spike: bool) {
+    let context = tauri::generate_context!();
+    if spike {
+        preview_spike::run(context);
+        return;
+    }
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init());
@@ -58,7 +72,7 @@ pub fn run() {
             commands::write_bytes_to_path,
             commands::perf_record,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while running tauri application")
         .run(|_app_handle, event| {
             match event {

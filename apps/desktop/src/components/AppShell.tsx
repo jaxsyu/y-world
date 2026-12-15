@@ -27,6 +27,9 @@ import {
   pickOpenFiles,
   pickSavePath,
   registerPaths,
+  takeEditorHandoff,
+  editorReady,
+  getFileMeta,
   takePendingOpenPaths,
   writeBytesToPath,
   type RecentEntryDto,
@@ -57,6 +60,14 @@ import { RecoveryModal } from "./RecoveryModal";
 import { WorkspaceHeader } from "./WorkspaceHeader";
 import { WorkspaceSidebar } from "./WorkspaceSidebar";
 import { MarkdownFormatBar } from "./MarkdownFormatBar";
+
+function previewSpikeShell(): boolean {
+  const flag = (globalThis as { __YWORLD_SPIKE__?: number }).__YWORLD_SPIKE__;
+  return (
+    flag === 1 ||
+    new URLSearchParams(window.location.search).get("ywSpike") === "1"
+  );
+}
 
 const SIDEBAR_KEY = "yworld-sidebar";
 const FILE_SIDEBAR_KEY = "yworld-file-sidebar";
@@ -391,6 +402,18 @@ export function AppShell() {
 
   useEffect(() => {
     void (async () => {
+      if (previewSpikeShell()) {
+        try {
+          const fileId = await takeEditorHandoff();
+          if (fileId) {
+            const meta = await getFileMeta(fileId);
+            addOpened([meta]);
+            await editorReady();
+          }
+        } catch {
+          /* Spike commands exist only in the spike process. */
+        }
+      }
       const pending = await takePendingOpenPaths();
       if (pending.length) {
         await openPaths(pending);
@@ -401,7 +424,7 @@ export function AppShell() {
       }
       await refreshRecents();
     })();
-  }, [openPaths, refreshRecents]);
+  }, [addOpened, openPaths, refreshRecents]);
 
   const finishCloseTab = async (fileId: string) => {
     closeTab(fileId);

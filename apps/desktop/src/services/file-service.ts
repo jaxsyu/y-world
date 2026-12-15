@@ -183,3 +183,11 @@ export async function writeAssetRelative(
     bytes: Array.from(bytes),
   });
 }
+
+export async function takeEditorHandoff(): Promise<string | null> {
+  return tauriInvoke<string | null>("take_editor_handoff");
+}
+
+export async function editorReady(): Promise<void> {
+  await tauriInvoke("editor_ready");
+}

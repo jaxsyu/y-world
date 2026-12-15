@@ -42,7 +42,12 @@ export default defineConfig({
     __YWORLD_BUILD_REV__: JSON.stringify(buildRevision),
   },
   build: {
+    manifest: true,
     rollupOptions: {
+      input: {
+        main: path.resolve(__dirname, "index.html"),
+        preview: path.resolve(__dirname, "preview.html"),
+      },
       output: {
         // manualChunks becomes one Rolldown group with
         // includeDependenciesRecursively enabled, so React (shared with
