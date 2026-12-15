@@ -17,6 +17,12 @@ it("boots via the preview handshake, searches across markup and clears on naviga
     setItem: (k: string, v: string) => storage.set(k, v),
   });
   const html = readFileSync("preview.html", "utf8");
+  // happy-dom omits the standards-mode flag KaTeX checks on import.
+  expect(html).toMatch(/^<!doctype html>/i);
+  Object.defineProperty(document, "compatMode", {
+    value: "CSS1Compat",
+    configurable: true,
+  });
   document.body.innerHTML = html.split("<body>")[1].split("<script")[0];
   const calls = vi.mocked(invoke);
   calls.mockImplementation(async (name, args) => {
@@ -93,6 +99,15 @@ it("boots via the preview handshake, searches across markup and clears on naviga
   });
   expect(get("count").textContent).toBe("2 / 2");
   await vi.waitFor(() => expect(diagram.closest("figure")).toBeTruthy());
+  await vi.waitFor(() => {
+    expect(
+      document.querySelector(".language-math .katex-display"),
+    ).toBeTruthy();
+    expect(
+      document.querySelector(".language-js .hljs-keyword")?.textContent,
+    ).toBe("const");
+  });
+  expect(get("count").textContent).toBe("2 / 2");
   diagram
     .closest("figure")!
     .querySelector<HTMLButtonElement>("figcaption button:last-child")!

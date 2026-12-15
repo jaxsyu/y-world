@@ -49,7 +49,7 @@ button:hover:enabled,
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-svg {
+header svg {
   width: 18px;
   height: 18px;
   stroke: currentColor;
@@ -315,6 +315,13 @@ pre button {
   color: var(--sidebar-muted);
   font: 12px system-ui;
   background: var(--bg-elevated);
+}
+button.inline-math {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  white-space: normal;
+  cursor: copy;
 }
 #front {
   border: 1px solid var(--border);

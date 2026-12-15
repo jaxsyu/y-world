@@ -1,0 +1,40 @@
+.hljs {
+  --keyword: #804199;
+  --string: #2d6b40;
+  --value: #925111;
+  --name: #225f99;
+  --comment: #70695d;
+}
+[data-theme="dark"] .hljs {
+  --keyword: #dc9af0;
+  --string: #a3d49a;
+  --value: #edb673;
+  --name: #88caff;
+  --comment: #aaa598;
+}
+.hljs :is(.hljs-keyword, .hljs-selector-tag, .hljs-doctag, .hljs-meta) {
+  color: var(--keyword);
+}
+.hljs :is(.hljs-string, .hljs-regexp, .hljs-addition, .hljs-template-variable) {
+  color: var(--string);
+}
+.hljs
+  :is(.hljs-number, .hljs-literal, .hljs-type, .hljs-built_in, .hljs-variable) {
+  color: var(--value);
+}
+.hljs
+  :is(
+    .hljs-title,
+    .hljs-name,
+    .hljs-attr,
+    .hljs-attribute,
+    .hljs-selector-class,
+    .hljs-selector-id,
+    .hljs-property
+  ) {
+  color: var(--name);
+}
+.hljs :is(.hljs-comment, .hljs-quote) {
+  color: var(--comment);
+  font-style: italic;
+}

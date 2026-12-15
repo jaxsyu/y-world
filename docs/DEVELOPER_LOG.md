@@ -4,6 +4,16 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ---
 
+## 2026-12-16 — 预览阶段 2C 的数学排版和代码高亮通过 macOS 验收
+
+风险档为中，分支 `feature/preview-mode`。经用户确认，桌面端直接声明 Crepe 使用的 `katex@0.19.1`，新增 `highlight.js@11.11.1`。未升级其他依赖，未改编辑器、Rust、权限或保存机制。
+
+- 预览按需排版行内、块级、多行公式和 LaTeX 围栏，保留原文复制。禁用需要信任的公式命令，错误只影响当前公式。代码按标注加载 13 种语法，未知语言和超长代码保留纯文本。查找可跨高亮节点，跳过公式内部的重复文字。边界见[解析差异表](./PREVIEW_PARSE_DIFF.md)。
+- `pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build:vite`、`pnpm check:chunks` 和 `git diff --check` 通过。Vitest 31 个文件共 161 项通过。保留 1 条既有 Fast Refresh 警告。happy-dom 外网样本 DNS 失败及既有 KaTeX 文档模式提示未影响断言。未重跑 Rust 测试和 Clippy。
+- Apple M1、macOS 15.8.4 arm64，独立调试包 `Yworld 2C.app` 内 Vite 生产构建取样 1 次，冷、热启动不适用。入口隔离通过。静态 JS 共 3 个文件，原始 216,484 字节，gzip 68,896 字节。入口 CSS 为 6,524 / 2,360 字节。公式 JS 为 260,718 / 78,556 字节，CSS 为 29,985 / 8,053 字节，外置字体合计 1,072,948 字节。高亮核心及加载模块为 22,566 / 8,767 字节，CSS 为 691 / 329 字节，13 个语法块合计 57,242 / 24,948 字节。
+- 离线 Chrome 以模拟 IPC 检查 5 个临时样本。普通页未请求专用资源，公式页加载 3 个 WOFF2 文件共 47,920 字节，混合页仅加载 TypeScript 语法。延迟公式模块并切页后旧任务未覆盖新页。
+- 用户确认 macOS 8 项验收均通过，覆盖普通文本、公式排版、原文复制、高亮与查找、深浅外观、错误隔离、混合内容与编辑交接、文件校验。5 份样本 SHA-256 核对通过。Windows、macOS 12 和 release 构建未测。
+
 ## 2026-12-16 — 预览阶段 2B 的 Mermaid 与编辑器图表通过 macOS 验收
 
 风险档为中，分支 `feature/preview-mode`。沿用现有 Mermaid，未改 Rust、权限、保存机制和依赖。

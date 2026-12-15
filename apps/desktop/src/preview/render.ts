@@ -17,6 +17,7 @@ import {
 } from "@/features/markdown/html-policy";
 
 import type { Extension } from "./extensions";
+import { codeLanguage } from "./languages";
 import { inlineMath, prepareMath } from "./math";
 
 type HtmlTree = ReturnType<ReturnType<typeof rehypeSanitize>>;
@@ -400,6 +401,17 @@ export function renderMarkdown(source: string) {
     const { value: source, lang } = sources[Number(target.dataset.codeIndex)];
     delete target.dataset.codeIndex;
     if (target.hasAttribute("data-math")) {
+      // Keep links navigable. Elsewhere the formula itself copies its original
+      // Markdown, even if typesetting is still pending or fails.
+      if (!target.closest("a,button")) {
+        const copy = document.createElement("button");
+        copy.type = "button";
+        copy.className = "inline-math";
+        copy.title = "复制公式源码";
+        copies.set(copy, source);
+        target.replaceWith(copy);
+        copy.append(target);
+      }
       extensions.push({
         target,
         input: {
@@ -420,10 +432,14 @@ export function renderMarkdown(source: string) {
           : language === "math" || language === "latex"
             ? "math"
             : "code";
-      extensions.push({
-        target,
-        input: { kind, language, source, inline: false },
-      });
+      const grammar =
+        kind === "code" ? codeLanguage(language, source) : undefined;
+      if (kind !== "code" || grammar) {
+        extensions.push({
+          target,
+          input: { kind, language, grammar, source, inline: false },
+        });
+      }
     }
     const button = document.createElement("button");
     button.type = "button";

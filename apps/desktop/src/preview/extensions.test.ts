@@ -52,11 +52,26 @@ it("classifies only matching blocks and keeps independent source in footnote ord
     ["code", "ts", false, "footnote"],
   ]);
   expect(buttons.map((button) => copies.get(button))).toEqual([
+    "$x$",
     "A-->B",
     "x^2",
     "foo\n",
     "plain",
     "footnote",
+  ]);
+});
+
+it("copies inline math with delimiters without intercepting links", () => {
+  const { root, extensions, copies, buttons } = mount(
+    "行内 $a_b$、$$x+y$$ 和 [公式 $z$](#target)。",
+  );
+  expect(extensions).toHaveLength(3);
+  expect(root.querySelector("a button")).toBeNull();
+  expect(root.querySelector("a [data-math]")?.textContent).toBe("$z$");
+  extensions[0].target.replaceChildren(document.createElement("span"));
+  expect(buttons.map((button) => copies.get(button))).toEqual([
+    "$a_b$",
+    "$$x+y$$",
   ]);
 });
 

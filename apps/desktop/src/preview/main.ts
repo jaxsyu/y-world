@@ -284,6 +284,8 @@ async function showFile(id: string, fragment = "") {
   status("");
   loadMedia(signal);
   scheduleExtensions(article, result.extensions, signal, updateContent, {
+    math: async () => (await import("./typeset")).typeset,
+    code: async () => (await import("./highlight")).highlight,
     mermaid: async () => {
       const { diagrams } = await import("./mermaid");
       return diagrams(signal, dark, updateContent);

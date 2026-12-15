@@ -1,6 +1,9 @@
+import type { Language } from "./languages";
+
 export interface Source {
   readonly kind: "mermaid" | "math" | "code";
   readonly language: string;
+  readonly grammar?: Language;
   readonly source: string;
   readonly inline: boolean;
 }

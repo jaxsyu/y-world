@@ -70,9 +70,17 @@ export function findMatches(root: HTMLElement, query: string) {
   while (!truncated && walker.nextNode()) {
     const node = walker.currentNode as Text;
     const parent = node.parentElement;
+    // KaTeX repeats a formula in MathML, TeX annotations and visual spans.
+    // Don't mark those internals or join prose across the missing formula.
+    if (parent?.closest(".katex")) {
+      if (value) flush();
+      continue;
+    }
     if (
       !node.length ||
-      parent?.closest("button,iframe,.diagram figcaption,[hidden]")
+      parent?.closest(
+        "button:not(.inline-math),iframe,.diagram figcaption,[hidden]",
+      )
     )
       continue;
     const next = parent?.closest(blocks) ?? null;
