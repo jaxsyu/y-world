@@ -21,6 +21,21 @@ const buildRevision =
     ? readBuildRevision()
     : "";
 
+/** Last package name in a pnpm path, so nested copies are not matched by a parent scope. */
+function packageNameFromId(id: string): string {
+  const marker = "/node_modules/";
+  const at = id.lastIndexOf(marker);
+  if (at === -1) {
+    return "";
+  }
+  const rest = id.slice(at + marker.length);
+  if (rest.startsWith("@")) {
+    const parts = rest.split("/");
+    return parts.length >= 2 ? `${parts[0]}/${parts[1]}` : parts[0];
+  }
+  return rest.split("/")[0] ?? "";
+}
+
 export default defineConfig({
   plugins: [react()],
   define: {
@@ -29,18 +44,72 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks(id) {
-          if (
-            id.includes("node_modules/superdoc") ||
-            id.includes("node_modules/@superdoc/fonts") ||
-            id.includes("node_modules/@fontsource/noto-serif-sc") ||
-            id.includes("node_modules/@fontsource/noto-sans-sc")
-          ) {
-            return "vendor-superdoc";
-          }
-          if (id.includes("node_modules/@embedpdf")) {
-            return "vendor-embedpdf";
-          }
+        // manualChunks becomes one Rolldown group with
+        // includeDependenciesRecursively enabled, so React (shared with
+        // EmbedPDF) and Vue (shared with SuperDoc via Milkdown) were folded
+        // into the engine chunks and the entry imported those chunks.
+        // Turning recursion off leaves modules that both the engine package
+        // and the dynamic entry import inside the dynamic chunk. The engine
+        // chunk then imports that chunk while it is still evaluating, and
+        // SuperDoc/EmbedPDF construct before Vue, Yjs, Konva, or bidi-js
+        // exist. Those shared packages get their own groups.
+        strictExecutionOrder: true,
+        codeSplitting: {
+          groups: [
+            {
+              name: "vendor-react",
+              test(id: string) {
+                const name = packageNameFromId(id);
+                return name === "react" || name === "react-dom" || name === "scheduler";
+              },
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: "vendor-vue",
+              test(id: string) {
+                const name = packageNameFromId(id);
+                return name === "vue" || name.startsWith("@vue/");
+              },
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: "vendor-yjs",
+              test(id: string) {
+                const name = packageNameFromId(id);
+                return name === "yjs" || name === "lib0" || name === "y-protocols";
+              },
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: "vendor-konva",
+              test(id: string) {
+                const name = packageNameFromId(id);
+                return name === "konva" || name === "fflate";
+              },
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: "vendor-embedpdf",
+              test(id: string) {
+                const name = packageNameFromId(id);
+                return name.startsWith("@embedpdf/") || name === "bidi-js";
+              },
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: "vendor-superdoc",
+              test(id: string) {
+                const name = packageNameFromId(id);
+                return (
+                  name === "superdoc" ||
+                  name === "@superdoc/fonts" ||
+                  name === "@fontsource/noto-sans-sc" ||
+                  name === "@fontsource/noto-serif-sc"
+                );
+              },
+              includeDependenciesRecursively: false,
+            },
+          ],
         },
       },
     },
