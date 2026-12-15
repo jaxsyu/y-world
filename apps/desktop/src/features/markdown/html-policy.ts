@@ -275,7 +275,7 @@ function isCompleteFragment(value: string, strict: boolean): boolean {
   return stack.length === 0;
 }
 
-function scanTags(
+export function scanTags(
   value: string,
 ): { name: string; closing: boolean; selfClosing: boolean }[] | null {
   const tags: { name: string; closing: boolean; selfClosing: boolean }[] = [];

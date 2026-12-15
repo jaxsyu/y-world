@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
+import * as extensions from "./extensions";
 import { invoke } from "@tauri-apps/api/core";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -46,6 +47,7 @@ it("boots via the preview handshake, searches across markup and clears on naviga
         return undefined;
     }
   });
+  const scheduled = vi.spyOn(extensions, "scheduleExtensions");
   await import("./main");
   await vi.waitFor(() =>
     expect(calls).toHaveBeenCalledWith("preview_show", { reason: "signal" }),
@@ -75,6 +77,24 @@ it("boots via the preview handshake, searches across markup and clears on naviga
   expect(get("count").textContent).toBe("1 / 2");
   get("next").click();
   expect(get("count").textContent).toBe("2 / 2");
+  const writeText = vi
+    .spyOn(navigator.clipboard, "writeText")
+    .mockResolvedValue();
+  const diagram = document.querySelector(".language-mermaid")!;
+  const [, blocks, signal, update] = scheduled.mock.calls[0];
+  expect(blocks.map(({ input }) => input.kind)).toEqual([
+    "mermaid",
+    "math",
+    "code",
+  ]);
+  update(() => {
+    expect(document.querySelector("mark[data-find]")).toBeNull();
+    diagram.textContent = "changed by a renderer";
+  });
+  expect(get("count").textContent).toBe("2 / 2");
+  diagram.parentElement!.querySelector("button")!.click();
+  expect(writeText).toHaveBeenCalledWith("flowchart LR\n    A-->B");
+  writeText.mockRestore();
   const old = document.querySelector("article p")!;
   expect(old.querySelectorAll("mark").length).toBe(4);
   get("plus").click();
@@ -112,8 +132,11 @@ it("boots via the preview handshake, searches across markup and clears on naviga
   await Promise.resolve();
   expect(old.isConnected).toBe(true);
   expect(get("search").hidden).toBe(false);
+  expect(signal.aborted).toBe(false);
   get("forward").click();
   await vi.waitFor(() => expect(get("status").textContent).toContain("PDF"));
+  expect(signal.aborted).toBe(true);
+  scheduled.mockRestore();
   expect(old.querySelector("mark")).toBeNull();
   expect(get("search").hidden).toBe(true);
   expect(get("edit").textContent).toBe("进入批注");

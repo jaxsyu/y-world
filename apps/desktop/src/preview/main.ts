@@ -3,6 +3,7 @@ import { decodeMarkdownBytes } from "@/core/markdown-encoding";
 import { passthroughAssetUrl } from "@/features/markdown/markdown-asset-ref";
 import { linkKind, renderMarkdown } from "./render";
 import { clearMatches, findMatches } from "./find";
+import { scheduleExtensions } from "./extensions";
 import "./preview.css";
 
 interface Delivery {
@@ -27,6 +28,8 @@ const front = el("front") as HTMLDetailsElement;
 const outline = el("outline");
 const lightbox = el("lightbox");
 let fileId = "";
+let page = new AbortController();
+let copies = new WeakMap<Element, string>();
 let byId = new Map<string, Element>();
 let busy = false;
 let noticeTimer = 0;
@@ -65,7 +68,7 @@ button("reset").onclick = () => setZoom(100);
 
 let found = { matches: [] as HTMLElement[][], truncated: false };
 let current = -1;
-function move(delta: number) {
+function move(delta: number, scroll = true) {
   const { matches, truncated } = found;
   matches[current]?.forEach((m) => m.classList.remove("current"));
   current = matches.length
@@ -73,7 +76,7 @@ function move(delta: number) {
     : -1;
   matches[current]?.forEach((m) => m.classList.add("current"));
   const first = matches[current]?.[0];
-  if (first) {
+  if (first && scroll) {
     for (let p = first.parentElement; p && p !== article; p = p.parentElement)
       if (p instanceof HTMLDetailsElement) p.open = true;
     first.scrollIntoView({ block: "center" });
@@ -85,6 +88,14 @@ function search() {
   current = -1;
   found = findMatches(article, query.value);
   move(1);
+}
+function updateContent(change: () => void) {
+  if (!query.value) return change();
+  clearMatches(article);
+  change();
+  found = findMatches(article, query.value);
+  current = Math.max(0, Math.min(current, found.matches.length - 1));
+  move(0, false);
 }
 function closeSearch() {
   clearMatches(article);
@@ -132,17 +143,18 @@ function jump(fragment: string) {
   else notice("未找到该标题");
 }
 
-let mediaObserver: IntersectionObserver | undefined;
-function loadMedia() {
+function loadMedia(signal: AbortSignal) {
   const id = fileId;
-  mediaObserver = new IntersectionObserver(
+  const mediaObserver = new IntersectionObserver(
     (entries) => {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
         const node = entry.target as HTMLImageElement | HTMLMediaElement;
-        mediaObserver?.unobserve(node);
+        if (signal.aborted || !article.contains(node)) continue;
+        mediaObserver.unobserve(node);
         const src = node.dataset.source ?? "";
         const fail = () => {
+          if (signal.aborted || !article.contains(node)) return;
           const error = document.createElement("span");
           error.className = "image-error";
           error.textContent =
@@ -156,7 +168,7 @@ function loadMedia() {
         else if (src && node instanceof HTMLImageElement) {
           void invoke<string>("preview_image", { fileId: id, src })
             .then((url) => {
-              if (fileId === id && node.isConnected) node.src = url;
+              if (!signal.aborted && article.contains(node)) node.src = url;
             })
             .catch(fail);
         } else fail();
@@ -164,9 +176,12 @@ function loadMedia() {
     },
     { root: main, rootMargin: "400px" },
   );
+  signal.addEventListener("abort", () => mediaObserver.disconnect(), {
+    once: true,
+  });
   article
     .querySelectorAll("img,video,audio")
-    .forEach((node) => mediaObserver!.observe(node));
+    .forEach((node) => mediaObserver.observe(node));
 }
 
 function closeImage() {
@@ -198,10 +213,17 @@ async function askOnFirstFrame(id: string) {
   }
 }
 
-async function showFile(id: string, fragment = "") {
+function disposePage() {
+  page.abort();
   closeSearch();
   closeImage();
-  mediaObserver?.disconnect();
+}
+window.addEventListener("pagehide", disposePage);
+
+async function showFile(id: string, fragment = "") {
+  disposePage();
+  page = new AbortController();
+  const { signal } = page;
   byId.clear();
   article.replaceChildren();
   outline.replaceChildren();
@@ -217,6 +239,7 @@ async function showFile(id: string, fragment = "") {
     "get_file_meta",
     { fileId },
   );
+  if (signal.aborted) return;
   el("name").textContent = document.title = meta.displayName;
   const pdf = meta.format === "pdf";
   button("edit").textContent = pdf ? "进入批注" : "在 Yworld 中编辑";
@@ -233,10 +256,12 @@ async function showFile(id: string, fragment = "") {
     return;
   }
   const bytes = await invoke<number[]>("read_file_bytes", { fileId });
+  if (signal.aborted) return;
   const decoded = decodeMarkdownBytes(new Uint8Array(bytes));
   if (!decoded.ok) throw new Error("encoding");
   const result = renderMarkdown(decoded.text);
   byId = result.byId;
+  copies = result.copies;
   front.hidden = result.frontMatter == null;
   front.querySelector("pre")!.textContent = result.frontMatter;
   for (const item of result.outline) {
@@ -257,7 +282,8 @@ async function showFile(id: string, fragment = "") {
   toggleOutline(wantsOutline && !!result.outline.length);
   article.append(result.content);
   status("");
-  loadMedia();
+  loadMedia(signal);
+  scheduleExtensions(article, result.extensions, signal, updateContent);
   if (fragment) jump(fragment);
 }
 
@@ -290,9 +316,10 @@ article.onclick = async (e) => {
   if (!(target instanceof Element)) return;
   const copy = target.closest("pre button");
   if (copy) {
-    const code = copy.parentElement!.querySelector("code")!.textContent ?? "";
+    const code = copies.get(copy);
+    if (code == null) return;
     try {
-      await navigator.clipboard.writeText(code.replace(/\n$/, ""));
+      await navigator.clipboard.writeText(code);
       notice("已复制");
     } catch {
       notice("无法访问剪贴板，请手动复制");

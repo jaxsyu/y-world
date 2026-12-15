@@ -4,6 +4,24 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ---
 
+## 2026-12-16 — 预览阶段 2A 的 Markdown 解析与按需渲染基础通过 macOS 验收
+
+风险档为中，分支 `feature/preview-mode`。未新增依赖，未改编辑器行为、Rust、权限或保存机制。
+
+- 预览支持跨空段落的双美元公式和正文中的行内公式，区分转义美元、价格与代码。分段的 `div`、`details` 经白名单校验后保留内部 Markdown。可配对的危险容器整体显示源码，内部链接和图片不激活。后续标题沿用原有大纲序号。
+- 复制使用解析时保留的源码。切页或销毁时取消旧任务、断开媒体观察并清理查找标记。用测试渲染器验证等待、失败、乱序完成和节点失效。2A 仍显示源码，尚未接入 Mermaid、KaTeX 和语法高亮。
+- Vite 构建核对预览可达块的模块归属，入口脚本递归检查静态和动态依赖，按文件去重并分列体积。原有分块配置和预算不变。
+
+**检查与验收**
+
+- `pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build:vite`、`pnpm check:chunks` 和 `git diff --check` 通过。Vitest 28 个文件共 128 项通过，原有 3 份预览快照未改。ESLint 保留 1 条 React Fast Refresh 警告。既有 happy-dom 外网样本 DNS 失败及 KaTeX 文档模式提示未影响断言。生产前端用模拟 IPC 完成 7 份 Markdown 样本的冒烟测试。
+- Apple M1、macOS 15.8.4 arm64，`pnpm build --debug --bundles app` 生成独立调试包 `Yworld 2A.app`，标识为 `app.yworld.preview2a`。最终包内 Vite 生产构建取样 1 次，冷、热启动不适用。入口隔离检查通过。静态 JS 共 3 个文件，原始 215,015 字节，gzip 68,354 字节。动态 spike 块为 2,099 / 1,090 字节，预览 CSS 为 6,429 / 2,334 字节。
+- 用户确认 8 项手工验收全部通过，覆盖启动与大纲、公式与复制、HTML 与未闭合输入、查找与切页、1,000 处匹配上限、常规阅读、缩放与外观、编辑交接与只读校验。
+
+复杂公式跨列表或缩进代码、多层 HTML 共用闭合节点等边界仍见[解析差异表](./PREVIEW_PARSE_DIFF.md)。本阶段未重跑 Rust 测试和 Clippy。Windows、macOS 12 和 release 构建未测。
+
+---
+
 ## 2026-12-16 — 预览阶段 1C 的会话校验与编辑交接通过 macOS 验收
 
 风险档为高，分支 `feature/preview-mode`。未新增依赖或命令，未调整 capability、ACL、插件权限、保存和恢复逻辑。

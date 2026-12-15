@@ -2,6 +2,7 @@ import { execSync } from "node:child_process";
 import path from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { previewGraph } from "./scripts/preview-graph.ts";
 
 const host = process.env.TAURI_DEV_HOST;
 
@@ -37,7 +38,31 @@ function packageNameFromId(id: string): string {
 }
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: "check-preview-modules",
+      apply: "build",
+      generateBundle(_, bundle) {
+        const chunks = Object.values(bundle).filter((item) => item.type === "chunk");
+        const entry = chunks.find((chunk) => chunk.isEntry && chunk.name === "preview");
+        if (!entry) throw new Error("missing preview entry");
+        previewGraph(
+          Object.fromEntries(chunks.map((chunk) => [
+            chunk.fileName,
+            {
+              file: chunk.fileName,
+              imports: chunk.imports,
+              dynamicImports: chunk.dynamicImports,
+              modules: chunk.moduleIds,
+            },
+          ])),
+          entry.fileName,
+          chunks.find((chunk) => chunk.isEntry && chunk.name === "main")?.fileName,
+        );
+      },
+    },
+  ],
   define: {
     __YWORLD_BUILD_REV__: JSON.stringify(buildRevision),
   },

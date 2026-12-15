@@ -13,7 +13,11 @@ import {
 import {
   buildSafeHtml,
   readInlineHtmlTag,
+  scanTags,
 } from "@/features/markdown/html-policy";
+
+import type { Extension } from "./extensions";
+import { inlineMath, prepareMath } from "./math";
 
 type HtmlTree = ReturnType<ReturnType<typeof rehypeSanitize>>;
 type HtmlNode = HtmlTree["children"][number];
@@ -42,6 +46,9 @@ const schema: Options = {
       "dataSource",
       "dataHtmlHeading",
       "dataHtmlSource",
+      "dataMath",
+      "dataCodeIndex",
+      "dataOutline",
     ],
     iframe: ["src", "sandbox", "referrerPolicy"],
     video: ["controls", "loop", "muted", "preload"],
@@ -94,98 +101,160 @@ function toHast(node: Node): HtmlElement["children"][number] {
   };
 }
 
-function fragment(value: string, block: boolean): MarkdownNode {
-  const safe = buildSafeHtml(value, true);
-  if (!safe)
-    return {
-      type: "text",
-      value,
-      data: {
-        hName: block ? "div" : "span",
-        hProperties: { dataHtmlSource: true },
-      },
-    };
-  for (const { element, src } of safe.media)
-    element.setAttribute("dataSource", src);
-  const children = Array.from(safe.fragment.childNodes, toHast);
+function literal(value: string, block: boolean): MarkdownNode {
   return {
     type: "text",
     value: "",
-    data: { hName: block ? "div" : "span", hChildren: children },
+    data: {
+      hName: block ? "div" : "span",
+      hProperties: { dataHtmlSource: true },
+      hChildren: [{ type: "text", value }],
+    },
   };
 }
 
-// Run before remark-rehype, which otherwise silently drops html nodes.
-function prepare(parent: MarkdownTree | MarkdownNode, body: string) {
-  if (!("children" in parent)) return;
+function htmlChildren(safe: NonNullable<ReturnType<typeof buildSafeHtml>>) {
+  for (const { element, src } of safe.media)
+    element.setAttribute("dataSource", src);
+  return Array.from(safe.fragment.childNodes, toHast);
+}
+
+function fragment(value: string, block: boolean): MarkdownNode {
+  const safe = buildSafeHtml(value, true);
+  if (!safe) return literal(value, block);
+  return {
+    type: "text",
+    value: "",
+    data: { hName: block ? "div" : "span", hChildren: htmlChildren(safe) },
+  };
+}
+
+// Pair only actual HTML nodes. Text in code, attributes and comments cannot
+// close a container. A pair is a candidate, never permission to emit HTML.
+function htmlPairs(nodes: MarkdownNode[]) {
+  const stack: { name: string; index: number }[] = [];
+  const pairs = new Map<number, number>();
+  nodes.forEach((node, index) => {
+    if (node.type !== "html") return;
+    for (const tag of scanTags(node.value) ?? []) {
+      if (tag.closing) {
+        const open = stack.at(-1);
+        if (open?.name !== tag.name) continue;
+        stack.pop();
+        if (index !== open.index) pairs.set(open.index, index);
+      } else if (!tag.selfClosing) stack.push({ name: tag.name, index });
+    }
+  });
+  return pairs;
+}
+
+type Parent = Extract<MarkdownTree | MarkdownNode, { children: unknown }>;
+function prepare(parent: Parent, body: string, math: boolean) {
+  const block = [
+    "root",
+    "blockquote",
+    "listItem",
+    "footnoteDefinition",
+  ].includes(parent.type);
   const nodes: MarkdownNode[] = parent.children;
-  const stack: { tag: string; index: number }[] = [];
+  const pairs = htmlPairs(nodes);
+  const out: MarkdownNode[] = [];
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i];
-    const start = node.position?.start.offset;
-    if (node.type === "paragraph" && start != null) {
-      const raw = body.slice(start, node.position?.end.offset);
-      if (/^(?:\$\$[\s\S]+\$\$|\$[^$\n]+\$|\\\[[\s\S]+\\\])\s*$/.test(raw)) {
-        nodes[i] = { type: "code", lang: "math", value: raw };
-        continue;
-      }
-    }
     if (node.type !== "html") {
-      prepare(node, body);
+      if ("children" in node) prepare(node, body, math);
+      out.push(node);
       continue;
     }
-    // Inline scripts can be split into HTML, markdown (even images), and
-    // closing HTML. Preserve the entire literal range without activating it.
-    if (
-      start != null &&
-      /^<script(?:\s|>)/i.test(node.value) &&
-      !/<\/script\s*>/i.test(node.value)
-    ) {
-      let end = i + 1;
-      while (end < nodes.length) {
-        const part = nodes[end];
-        if (part.type === "html" && /^<\/script\s*>/i.test(part.value)) break;
-        end++;
+    const end = pairs.get(i);
+    const last = end == null ? undefined : nodes[end];
+    const start = node.position?.start.offset;
+    if (end == null || last?.type !== "html" || start == null) {
+      if (
+        /^<script(?:\s|>)/i.test(node.value) &&
+        !/<\/script\s*>/i.test(node.value) &&
+        start != null
+      ) {
+        out.push(
+          literal(body.slice(start, nodes.at(-1)?.position?.end.offset), block),
+        );
+        break;
       }
-      const last = nodes[Math.min(end, nodes.length - 1)];
-      nodes.splice(
-        i,
-        end - i + 1,
-        fragment(body.slice(start, last.position?.end.offset), false),
-      );
+      out.push(fragment(node.value, block));
       continue;
     }
+    const raw = body.slice(start, last.position?.end.offset);
     const tag = readInlineHtmlTag(node.value);
-    if (tag?.role === "open") stack.push({ tag: tag.tag, index: i });
-    if (tag?.role === "close" && stack.at(-1)?.tag === tag.tag) {
-      const open = stack.pop()!;
-      const first = nodes[open.index];
-      if (first.type === "text") {
-        const safe = buildSafeHtml(first.value + node.value, true);
-        const el = safe?.fragment.firstElementChild;
-        if (el?.localName === tag.tag) {
-          const style = el.getAttribute("style");
-          const children = nodes.slice(open.index + 1, i) as Extract<
-            MarkdownNode,
-            { type: "emphasis" }
-          >["children"];
-          nodes.splice(open.index, i - open.index + 1, {
-            type: "emphasis",
-            children,
-            data: { hName: tag.tag, hProperties: style ? { style } : {} },
+    const safe = buildSafeHtml(node.value + last.value, true);
+    const el = safe?.fragment.firstElementChild;
+    // Keep the inner Markdown tree, including its source positions. Rebuild
+    // only complete whitelist shells with an unambiguous insertion point.
+    if (
+      safe &&
+      el &&
+      safe.fragment.childNodes.length === 1 &&
+      last.value.trim().toLowerCase() === "</" + el.localName + ">" &&
+      (block
+        ? ["details", "div"].includes(el.localName)
+        : tag?.role === "open" && tag.tag === el.localName)
+    ) {
+      const [shell] = htmlChildren(safe);
+      if (shell.type !== "element") throw new Error("invalid HTML shell");
+      const children = nodes.slice(i + 1, end);
+      for (const child of shell.children.reverse()) {
+        if (child.type === "element")
+          children.unshift({
+            type: "text",
+            value: "",
+            data: {
+              hName: child.tagName,
+              hProperties: child.properties,
+              hChildren: child.children,
+            },
           });
-          i = open.index;
-          continue;
-        }
+        else if (child.type === "text" && child.value.trim())
+          children.unshift({ type: "text", value: child.value });
       }
+      const wrapper: Parent = block
+        ? {
+            type: "blockquote",
+            children: children as Extract<
+              MarkdownNode,
+              { type: "blockquote" }
+            >["children"],
+          }
+        : {
+            type: "emphasis",
+            children: children as Extract<
+              MarkdownNode,
+              { type: "emphasis" }
+            >["children"],
+          };
+      wrapper.data = { hName: shell.tagName, hProperties: shell.properties };
+      prepare(wrapper, body, math);
+      out.push(wrapper);
+    } else {
+      // Never reinterpret Markdown (in particular inline or fenced code)
+      // as HTML when the shell was rejected or the split was ambiguous.
+      const htmlOnly = nodes
+        .slice(i + 1, end)
+        .every((child) => child.type === "html");
+      out.push(htmlOnly ? fragment(raw, block) : literal(raw, block));
     }
-    nodes[i] = fragment(
-      node.value,
-      parent.type === "root" ||
-        parent.type === "blockquote" ||
-        parent.type === "listItem",
-    );
+    i = end;
   }
+  parent.children = block && math ? prepareMath(out, body) : out;
+  if (
+    math &&
+    (parent.type === "heading" ||
+      parent.type === "emphasis" ||
+      parent.type === "strong" ||
+      parent.type === "delete" ||
+      parent.type === "tableCell" ||
+      parent.type === "link" ||
+      parent.type === "linkReference")
+  )
+    parent.children = inlineMath(parent.children, body);
 }
 
 function protectUrls() {
@@ -224,9 +293,20 @@ export function renderMarkdown(source: string) {
   const { frontMatter, body } = splitFrontMatter(source);
   const tree = markdownParser.parse(body);
   const headings = scanMarkdownHeadings(body, tree);
+  // A rejected container can turn Markdown headings into literal text.
+  // Keep the original shared ordinals for all surviving heading nodes.
+  const targets = new Map(headings.map((h) => [h.offset, h.target]));
+  joinSplitHtml(tree);
+  prepare(tree, body, body.includes("$") || body.includes("\\["));
+  remarkLooseImage()(tree);
   // GFM emits only referenced definitions. Keep orphan notes visible as source.
   const refs = new Set<string>();
   function collect(node: MarkdownNode) {
+    if (node.type === "heading" && node.position?.start.offset != null) {
+      const { offset, column } = node.position.start;
+      const target = targets.get(offset - column + 1);
+      if (target != null) node.data = { hProperties: { dataOutline: target } };
+    }
     if (node.type === "footnoteReference") refs.add(node.identifier);
     if ("children" in node) node.children.forEach(collect);
   }
@@ -242,9 +322,21 @@ export function renderMarkdown(source: string) {
         }
       : node,
   );
-  remarkLooseImage()(tree);
-  joinSplitHtml(tree);
-  prepare(tree, body);
+  // GFM moves footnotes. Carry an index through the sanitizer rather than
+  // relying on DOM order or reconstructing source after highlighting.
+  const sources: { value: string; lang?: string | null }[] = [];
+  function indexSource(node: MarkdownNode) {
+    const data = node.data;
+    if (node.type === "code") {
+      node.data = { hProperties: { dataCodeIndex: sources.push(node) - 1 } };
+    } else if (data?.hProperties?.dataMath) {
+      const text = data.hChildren?.[0];
+      if (text?.type === "text")
+        data.hProperties.dataCodeIndex =
+          sources.push({ value: text.value }) - 1;
+    } else if ("children" in node) node.children.forEach(indexSource);
+  }
+  tree.children.forEach(indexSource);
   const hast = processor.runSync(tree);
   const template = document.createElement("template");
   // Keep arrow text unambiguous even in DOM implementations that scan for comment ends.
@@ -259,7 +351,6 @@ export function renderMarkdown(source: string) {
   }[] = [];
   const used = new Set<string>();
   const counters = new Map<string, number>();
-  let domIndex = 0;
   // HTML headings are marked separately by the whitelist conversion.
   for (const node of content.querySelectorAll("h1,h2,h3,h4,h5,h6")) {
     if (
@@ -274,8 +365,10 @@ export function renderMarkdown(source: string) {
     counters.set(base, n);
     used.add(key);
     node.id = "yw-h-" + key;
-    const item = headings[outline.length];
-    if (item?.domIndex === domIndex++) {
+    const target = node.getAttribute("data-outline");
+    node.removeAttribute("data-outline");
+    const item = target == null ? undefined : headings[Number(target)];
+    if (item) {
       outline.push({
         level: item.level,
         title: item.title,
@@ -299,11 +392,44 @@ export function renderMarkdown(source: string) {
     }
     ref.title = notes.get(key)!;
   }
-  for (const pre of content.querySelectorAll("pre")) {
+  const copies = new WeakMap<Element, string>();
+  const extensions: Extension[] = [];
+  for (const target of content.querySelectorAll<HTMLElement>(
+    "[data-code-index]",
+  )) {
+    const { value: source, lang } = sources[Number(target.dataset.codeIndex)];
+    delete target.dataset.codeIndex;
+    if (target.hasAttribute("data-math")) {
+      extensions.push({
+        target,
+        input: {
+          kind: "math",
+          language: "math",
+          source,
+          inline: true,
+        },
+      });
+      continue;
+    }
+    const pre = target.parentElement!;
+    if (lang) {
+      const language = lang.toLowerCase();
+      const kind =
+        language === "mermaid"
+          ? "mermaid"
+          : language === "math" || language === "latex"
+            ? "math"
+            : "code";
+      extensions.push({
+        target,
+        input: { kind, language, source, inline: false },
+      });
+    }
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = "复制";
+    copies.set(button, source);
     pre.prepend(button);
   }
-  return { frontMatter, content, outline, byId };
+  return { frontMatter, content, outline, byId, copies, extensions };
 }
