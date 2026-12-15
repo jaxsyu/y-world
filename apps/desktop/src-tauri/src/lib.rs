@@ -109,6 +109,7 @@ fn run_app(spike: bool) {
             commands::write_bytes_to_path,
             commands::perf_record,
             shell::reader::preview_navigate,
+            shell::reader::preview_refresh,
             shell::reader::preview_list_apps,
             shell::reader::preview_open_with,
             shell::reader::preview_choose_app,

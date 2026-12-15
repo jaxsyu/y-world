@@ -94,6 +94,7 @@ impl WindowBook {
 #[derive(Default)]
 struct HandshakeSlot {
     history: reader::History,
+    refresh: reader::refresh::Watch,
     claimed: bool,
     file_id: Option<String>,
     error: Option<String>,

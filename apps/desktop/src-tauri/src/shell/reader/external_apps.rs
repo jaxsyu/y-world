@@ -68,7 +68,12 @@ fn checked_path(path: &Path) -> Result<PathBuf> {
     Ok(real)
 }
 
-fn verify_owner(inner: &ShellInner, label: &str, file_id: &str, real: &Path) -> Result<()> {
+pub(super) fn verify_owner(
+    inner: &ShellInner,
+    label: &str,
+    file_id: &str,
+    real: &Path,
+) -> Result<()> {
     if !owns_preview(&inner.slots, label, file_id)
         || inner.handoffs.iter().any(|wait| wait.label == label)
         || inner.book.preview_label(real.to_str().ok_or(DENIED)?) != Some(label)

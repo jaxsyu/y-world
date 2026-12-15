@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use super::atomic_save::{atomic_write, backup_original, check_conflict};
 use super::fingerprint::{fingerprint_bytes, fingerprint_file, FileFingerprint};
@@ -76,6 +76,19 @@ fn parent_display_name(path: &std::path::Path) -> String {
         .unwrap_or_default()
 }
 
+// An editor alias owns exactly one version, even if the file is replaced
+// between fetching metadata, loading the engine and acknowledging the tab.
+struct PendingEditor {
+    id: String,
+    markdown: Option<Arc<MarkdownVersion>>,
+    read_markdown: bool,
+}
+
+struct MarkdownVersion {
+    bytes: Vec<u8>,
+    fingerprint: FileFingerprint,
+}
+
 struct FileSession {
     path: PathBuf,
     display_name: String,
@@ -91,7 +104,8 @@ struct FileSession {
     backup_created: bool,
     read_only: bool,
     // A loading editor can read through this alias. The path still has one owner.
-    pending_editor: Option<String>,
+    pending_editor: Option<PendingEditor>,
+    preview_target: Option<PathBuf>,
 }
 
 fn readable<'a>(
@@ -103,7 +117,7 @@ fn readable<'a>(
         .or_else(|| {
             sessions
                 .values()
-                .find(|s| s.pending_editor.as_deref() == Some(id))
+                .find(|s| s.pending_editor.as_ref().is_some_and(|p| p.id == id))
         })
         .ok_or(SessionError::NotFound)
 }
@@ -176,7 +190,11 @@ impl FileSessionStore {
             .filter(|s| s.read_only && s.pending_editor.is_none())
             .ok_or(SessionError::NotFound)?;
         let id = Uuid::new_v4().to_string();
-        session.pending_editor = Some(id.clone());
+        session.pending_editor = Some(PendingEditor {
+            id: id.clone(),
+            markdown: None,
+            read_markdown: false,
+        });
         Ok(id)
     }
 
@@ -189,10 +207,18 @@ impl FileSessionStore {
         let mut sessions = self.sessions.lock().unwrap();
         let session = sessions
             .get_mut(preview)
-            .filter(|s| s.read_only && s.pending_editor.as_deref() == Some(editor))
+            .filter(|s| s.read_only && s.pending_editor.as_ref().is_some_and(|p| p.id == editor))
             .ok_or(SessionError::NotFound)?;
-        session.pending_editor = None;
+        let pending = session.pending_editor.take().unwrap();
         if commit {
+            if session.format == DocumentFormat::Markdown {
+                let version = pending
+                    .markdown
+                    .filter(|_| pending.read_markdown)
+                    .ok_or(SessionError::NotFound)?;
+                session.last_known_fingerprint = version.fingerprint.clone();
+            }
+            session.preview_target = None;
             // Rekey and enable writes under the same lock. The preview id expires here.
             let mut session = sessions.remove(preview).unwrap();
             session.read_only = false;
@@ -260,27 +286,92 @@ impl FileSessionStore {
                 backup_created: false,
                 read_only,
                 pending_editor: None,
+                preview_target: read_only.then(|| PathBuf::from(key)),
             },
         );
         Ok(dto)
     }
 
+    // Never hold the session lock over I/O. A cancelled alias cannot populate
+    // a later transfer, and simultaneous readers use the first published copy.
+    fn pending_markdown(&self, id: &str) -> Result<Option<Arc<MarkdownVersion>>, SessionError> {
+        let (path, target) = {
+            let sessions = self.sessions.lock().unwrap();
+            if sessions.contains_key(id) {
+                return Ok(None);
+            }
+            let session = readable(&sessions, id)?;
+            if session.format != DocumentFormat::Markdown {
+                return Ok(None);
+            }
+            if let Some(version) = &session.pending_editor.as_ref().unwrap().markdown {
+                return Ok(Some(version.clone()));
+            }
+            (
+                session.path.clone(),
+                session
+                    .preview_target
+                    .clone()
+                    .ok_or(SessionError::NotFound)?,
+            )
+        };
+        if path.canonicalize()? != target
+            || DocumentFormat::from_path(&target) != DocumentFormat::Markdown
+            || !target.is_file()
+        {
+            return Err(SessionError::NotFound);
+        }
+        let bytes = std::fs::read(&target)?;
+        let fingerprint = fingerprint_bytes(&bytes);
+        if std::str::from_utf8(&bytes).is_err()
+            || fingerprint_file(&target)?.sha256 != fingerprint.sha256
+            || path.canonicalize()? != target
+        {
+            return Err(SessionError::NotFound);
+        }
+        let mut sessions = self.sessions.lock().unwrap();
+        let pending = sessions
+            .values_mut()
+            .filter_map(|s| s.pending_editor.as_mut())
+            .find(|p| p.id == id)
+            .ok_or(SessionError::NotFound)?;
+        let version = pending
+            .markdown
+            .get_or_insert_with(|| Arc::new(MarkdownVersion { bytes, fingerprint }));
+        Ok(Some(version.clone()))
+    }
+
     pub fn read_bytes(&self, file_id: &str) -> Result<Vec<u8>, SessionError> {
+        if let Some(version) = self.pending_markdown(file_id)? {
+            let bytes = version.bytes.clone();
+            let mut sessions = self.sessions.lock().unwrap();
+            let pending = sessions
+                .values_mut()
+                .filter_map(|s| s.pending_editor.as_mut())
+                .find(|p| p.id == file_id)
+                .ok_or(SessionError::NotFound)?;
+            pending.read_markdown = true;
+            return Ok(bytes);
+        }
         // Slow reads must not hold the session lock needed to cancel a transfer.
         let path = self.path_for_session(file_id)?;
         Ok(std::fs::read(path)?)
     }
 
     pub fn peek_meta(&self, file_id: &str) -> Result<OpenedFileDto, SessionError> {
+        let version = self.pending_markdown(file_id)?;
         let sessions = self.sessions.lock().unwrap();
         let session = readable(&sessions, file_id)?;
+        let fingerprint = version
+            .as_ref()
+            .map_or(&session.last_known_fingerprint, |v| &v.fingerprint);
         Ok(OpenedFileDto {
             file_id: file_id.to_string(),
             display_name: session.display_name.clone(),
             parent_name: session.parent_name.clone(),
             format: session.format,
-            size_bytes: session.last_known_fingerprint.size_bytes,
-            fingerprint: session.last_known_fingerprint.clone(),
+            size_bytes: fingerprint.size_bytes,
+            fingerprint: fingerprint.clone(),
         })
     }
 
@@ -471,6 +562,71 @@ impl FileSessionStore {
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    #[test]
+    fn refreshed_handoff_uses_loaded_bytes_then_protects_later_external_edits() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("交接.md");
+        let store = FileSessionStore::new(dir.path().join("backups"));
+        std::fs::write(&file, b"first").unwrap();
+        let id = store.open_preview(file.clone()).unwrap().file_id;
+        std::fs::write(&file, b"second").unwrap();
+        let editor = store.reserve_editor(&id).unwrap();
+        let meta = store.peek_meta(&editor).unwrap();
+        assert_eq!(meta.fingerprint, fingerprint_bytes(b"second"));
+        assert_eq!(store.read_bytes(&editor).unwrap(), b"second");
+        store.finish_editor(&id, &editor, true).unwrap();
+        assert!(store.save(&editor, b"mine".to_vec(), 0).unwrap().ok);
+        std::fs::write(&file, b"external").unwrap();
+        let result = store.save(&editor, b"late".to_vec(), 0).unwrap();
+        assert!(matches!(result.error, Some(SaveErrorKind::Conflict)));
+        assert_eq!(std::fs::read(file).unwrap(), b"external");
+    }
+
+    #[test]
+    fn cancelled_alias_and_changes_during_loading_cannot_adopt_newer_bytes() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("test.markdown");
+        let store = FileSessionStore::new(dir.path().join("backups"));
+        std::fs::write(&file, b"before").unwrap();
+        let preview = store.open_preview(file.clone()).unwrap();
+        let id = &preview.file_id;
+        let old = store.reserve_editor(id).unwrap();
+        std::fs::write(&file, b"changed").unwrap();
+        store.read_bytes(&old).unwrap();
+        store.finish_editor(id, &old, false).unwrap();
+        assert_eq!(
+            store.peek_meta(id).unwrap().fingerprint,
+            preview.fingerprint
+        );
+        let editor = store.reserve_editor(id).unwrap();
+        store.peek_meta(&editor).unwrap();
+        std::fs::write(&file, b"newer").unwrap();
+        assert_eq!(store.read_bytes(&editor).unwrap(), b"changed");
+        assert!(store.read_bytes(&old).is_err());
+        store.finish_editor(id, &editor, true).unwrap();
+        let r = store.save(&editor, b"mine".to_vec(), 0).unwrap();
+        assert!(matches!(r.error, Some(SaveErrorKind::Conflict)));
+        assert_eq!(std::fs::read(file).unwrap(), b"newer");
+    }
+
+    #[test]
+    fn unreadable_handoff_never_becomes_writable() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("test.md");
+        let store = FileSessionStore::new(dir.path().join("backups"));
+        std::fs::write(&file, b"initial").unwrap();
+        let id = store.open_preview(file.clone()).unwrap().file_id;
+        let metadata_only = store.reserve_editor(&id).unwrap();
+        store.peek_meta(&metadata_only).unwrap();
+        assert!(store.finish_editor(&id, &metadata_only, true).is_err());
+        let editor = store.reserve_editor(&id).unwrap();
+        std::fs::write(&file, [0xff]).unwrap();
+        assert!(store.peek_meta(&editor).is_err());
+        assert!(store.finish_editor(&id, &editor, true).is_err());
+        assert!(store.is_read_only(&id).unwrap());
+        assert!(store.read_bytes(&editor).is_err());
+    }
 
     #[test]
     fn save_updates_fingerprint() {

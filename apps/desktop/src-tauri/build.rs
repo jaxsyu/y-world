@@ -31,6 +31,7 @@ fn main() {
             "write_bytes_to_path",
             "perf_record",
             "preview_navigate",
+            "preview_refresh",
             "preview_list_apps",
             "preview_open_with",
             "preview_choose_app",

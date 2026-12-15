@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { decodeMarkdownBytes } from "@/core/markdown-encoding";
+import type { Change } from "./refresh";
 import { passthroughAssetUrl } from "@/features/markdown/markdown-asset-ref";
 import { linkKind, renderMarkdown } from "./render";
 import { clearMatches, findMatches } from "./find";
@@ -30,6 +30,7 @@ const outline = el("outline");
 const lightbox = el("lightbox");
 let fileId = "";
 let page = new AbortController();
+let content = new AbortController();
 let copies = new WeakMap<Element, string>();
 let byId = new Map<string, Element>();
 let busy = false;
@@ -144,7 +145,7 @@ function jump(fragment: string) {
   else notice("未找到该标题");
 }
 
-function loadMedia(signal: AbortSignal) {
+function loadMedia(signal: AbortSignal, revision: string) {
   const id = fileId;
   const mediaObserver = new IntersectionObserver(
     (entries) => {
@@ -167,7 +168,7 @@ function loadMedia(signal: AbortSignal) {
         if (url && (node instanceof HTMLImageElement || /^https?:/i.test(url)))
           node.src = url;
         else if (src && node instanceof HTMLImageElement) {
-          void invoke<string>("preview_image", { fileId: id, src })
+          void invoke<string>("preview_image", { fileId: id, src, revision })
             .then((url) => {
               if (!signal.aborted && article.contains(node)) node.src = url;
             })
@@ -217,6 +218,8 @@ async function askOnFirstFrame(id: string) {
 function disposePage() {
   closeMenu();
   page.abort();
+  content.abort();
+  warning("");
   closeSearch();
   closeImage();
 }
@@ -259,11 +262,50 @@ async function showFile(id: string, fragment = "") {
     status("暂不支持预览此格式");
     return;
   }
-  const bytes = await invoke<number[]>("read_file_bytes", { fileId });
-  if (signal.aborted) return;
-  const decoded = decodeMarkdownBytes(new Uint8Array(bytes));
-  if (!decoded.ok) throw new Error("encoding");
-  const result = renderMarkdown(decoded.text);
+  let revision: string | undefined;
+  try {
+    const first = await invoke<Change | { kind: "retry" }>("preview_refresh", {
+      fileId,
+      action: "check",
+    });
+    if (signal.aborted) return;
+    if (first.kind === "content") {
+      mount(renderMarkdown(first.text), first.revision);
+      revision = first.revision;
+      if (fragment) jump(fragment);
+    }
+  } finally {
+    if (!signal.aborted)
+      void import("./refresh")
+        .then(({ watch }) => {
+          if (!signal.aborted)
+            watch({
+              fileId: id,
+              revision,
+              signal,
+              main,
+              paused: () => busy,
+              mount,
+              warning,
+            });
+        })
+        .catch(() => {
+          if (!signal.aborted) warning("无法启用自动刷新");
+        });
+  }
+}
+
+function warning(text: string) {
+  el("refresh-warning").textContent = text;
+  el("refresh-warning").hidden = !text;
+}
+
+function mount(result: ReturnType<typeof renderMarkdown>, revision: string) {
+  content.abort();
+  content = new AbortController();
+  const { signal } = content;
+  closeImage();
+  outline.replaceChildren();
   byId = result.byId;
   copies = result.copies;
   front.hidden = result.frontMatter == null;
@@ -284,9 +326,9 @@ async function showFile(id: string, fragment = "") {
   }
   button("outline-toggle").disabled = !result.outline.length;
   toggleOutline(wantsOutline && !!result.outline.length);
-  article.append(result.content);
+  updateContent(() => article.replaceChildren(result.content));
   status("");
-  loadMedia(signal);
+  loadMedia(signal, revision);
   scheduleExtensions(article, result.extensions, signal, updateContent, {
     math: async () => (await import("./typeset")).typeset,
     code: async () => (await import("./highlight")).highlight,
@@ -295,7 +337,7 @@ async function showFile(id: string, fragment = "") {
       return diagrams(signal, dark, updateContent);
     },
   });
-  if (fragment) jump(fragment);
+  return signal;
 }
 
 async function navigate(action: "follow" | "back" | "forward", href?: string) {

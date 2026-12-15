@@ -236,6 +236,7 @@ mod tests {
         assert!(!inner.settle(&sessions, &first, true).unwrap().1);
         assert!(sessions.read_bytes(&first).is_err());
         assert_eq!(inner.claim("main").unwrap(), second);
+        sessions.read_bytes(&second).unwrap();
         assert!(inner.settle(&sessions, &second, true).unwrap().1);
         assert!(sessions.is_read_only(&a).unwrap());
         assert!(!sessions.is_read_only(&second).unwrap());

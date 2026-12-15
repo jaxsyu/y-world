@@ -253,6 +253,14 @@ main {
   overflow-wrap: anywhere;
   color: var(--editor-text);
 }
+#refresh-warning {
+  background: var(--sidebar-chip);
+  color: var(--text);
+  text-align: center;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--accent);
+  font-size: 13px;
+}
 #status,
 #count {
   color: var(--text-muted);

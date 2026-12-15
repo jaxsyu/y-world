@@ -451,6 +451,7 @@ mod handoff_tests {
         sessions.finish_editor(&id, &first, false).unwrap();
         assert!(!write_allowed("main", &sessions, Some(&first)));
         let next = sessions.reserve_editor(&id).unwrap();
+        sessions.read_bytes(&next).unwrap();
         sessions.finish_editor(&id, &next, true).unwrap();
         assert!(!write_allowed("main", &sessions, Some(&id)));
         assert!(!write_allowed("pv1", &sessions, Some(&next)));

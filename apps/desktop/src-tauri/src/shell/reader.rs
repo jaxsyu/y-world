@@ -1,5 +1,7 @@
 //! Reader-only IPC. Window ownership and paths are always resolved in Rust.
 pub(super) mod external_apps;
+pub(super) mod refresh;
+use refresh::{RefreshAction, RefreshResult};
 
 use super::{
     focus_editor, focus_existing_preview, is_preview_label, path_key, shell, HandshakeSlot,
@@ -113,6 +115,20 @@ fn allowed(path: &Path) -> bool {
 }
 
 #[tauri::command]
+pub async fn preview_refresh(
+    window: WebviewWindow,
+    file_id: String,
+    action: RefreshAction,
+    revision: Option<String>,
+) -> Result<RefreshResult> {
+    tauri::async_runtime::spawn_blocking(move || {
+        refresh::run(&window, &file_id, action, revision.as_deref())
+    })
+    .await
+    .map_err(|_| "unavailable")?
+}
+
+#[tauri::command]
 pub async fn preview_list_apps(
     window: WebviewWindow,
     file_id: String,
@@ -221,6 +237,7 @@ pub fn preview_navigate(
         return Err(DENIED);
     }
     let slot = inner.slots.get_mut(label).ok_or(DENIED)?;
+    slot.refresh = refresh::Watch::default();
     slot.history.commit(action, current, visit.fragment.clone());
     slot.file_id = Some(next.file_id.clone());
     slot.prompt = false;
@@ -293,7 +310,12 @@ fn image_type(bytes: &[u8]) -> Result<&'static str> {
 }
 
 #[tauri::command]
-pub fn preview_image(window: WebviewWindow, file_id: String, src: String) -> Result<String> {
+pub fn preview_image(
+    window: WebviewWindow,
+    file_id: String,
+    src: String,
+    revision: Option<String>,
+) -> Result<String> {
     let doc = document(&window, &file_id)?;
     if DocumentFormat::from_path(&doc) != DocumentFormat::Markdown || src.len() > 8192 {
         return Err(DENIED);
@@ -318,7 +340,11 @@ pub fn preview_image(window: WebviewWindow, file_id: String, src: String) -> Res
     let state = shell(window.app_handle());
     let inner = state.inner.lock().unwrap();
     let label = window.label();
-    if !inner.slots.get(label).is_some_and(|s| owns(s, &file_id)) {
+    if !inner
+        .slots
+        .get(label)
+        .is_some_and(|s| owns(s, &file_id) && s.refresh.accepts_image(revision.as_deref()))
+    {
         return Err(DENIED);
     }
     let token = state.assets.lock().unwrap().mint_image(label, bytes, mime);

@@ -7,6 +7,7 @@
     "allow-read-file-bytes",
     "allow-get-file-meta",
     "allow-preview-navigate",
+    "allow-preview-refresh",
     "allow-preview-list-apps",
     "allow-preview-open-with",
     "allow-preview-choose-app",

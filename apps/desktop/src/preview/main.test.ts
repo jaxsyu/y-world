@@ -39,8 +39,12 @@ it("boots via the preview handshake, searches across markup and clears on naviga
         };
       case "preview_prompt":
         return true;
-      case "read_file_bytes":
-        return Array.from(readFileSync("../../fixtures/preview.md"));
+      case "preview_refresh":
+        return {
+          kind: "content",
+          revision: "v1",
+          text: readFileSync("../../fixtures/preview.md", "utf8"),
+        };
       case "preview_navigate":
         return {
           fileId: "two",
