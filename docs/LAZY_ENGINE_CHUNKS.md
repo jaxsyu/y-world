@@ -89,10 +89,16 @@ Rust 毫秒，min / median / max，5 次。空窗口在屏幕外（-4000,-4000�
 
 ## 行为
 
+没有替换 `/Applications/Yworld.app`。操作用的是夹具副本，没有改 `fixtures/` 里的原文件。上午的包是 12:08 那份（入口 `index-EGpLWfA6.js`）。下午补测时那份包已经不在，同一分支又打了一份到仓库的 `target/release`（入口 `index-CnwiNjTa.js`），仍然不在首屏加载两个引擎。
+
+这台机器没有 Microsoft Word。DOCX 保存只用 Pages 和 `textutil` 核对过，没有用 Word 核对。这次改动没有碰保存路径：相对 `main`，`save_file_bytes`、恢复快照的存储，以及 `EngineHost` 里那条 2 秒快照定时都没改。多出来的只有性能打点。
+
 - 冷启动和 `fixtures/sample.md`：埋点打到 `first_screen`，5/5 没有超时。
-- 第一次 PDF：动态块加载，release 窗口里能看到 “Yworld M0 PDF test” 和工具栏。没有点搜索、批注、增量保存。
-- 第一次 DOCX：动态块加载，能看到工具栏和夹具的两行字。没有点编辑后保存。SuperDoc 样式是跟着这次绘制一起出现的；拆包的中间版本曾经整页空白，当前包不是那样。
-- 两个文件同时打开、切换标签、关掉再开：没有做。
+- PDF：工具栏在。Cmd+F 查找 “M0”，结果 1/1，正文 “Yworld M0 PDF test” 被标出。高亮工具拖过这一行后，文字下面是黄条。点增量保存，状态回到已保存，副本从 593 字节变成 1681 字节，文件里有 Highlight 批注。用 macOS 预览打开同一份副本，黄条还在 “Yworld M0 PDF test” 上。
+- DOCX：工具栏在，不是拆包中间那种空白页。在第二段末尾加上 `YWCHK1215`，状态变成未保存；Cmd+S 后回到已保存。`word/document.xml` 里是原来的中文标题，加上 “Paragraph for SuperDoc render/spike. YWCHK1215”。Pages 打开副本，两行都在，第二行末尾是这个标记。`textutil` 读出同样两行。没有用 Microsoft Word 打开。
+- 三个文件一起打开：Markdown、PDF、DOCX 三个标签都在。DOCX 标签上是 SuperDoc 工具栏和改过的两行字；PDF 标签上是 PDF 工具栏和已经保存的黄条。切回 Markdown 后，工具栏是 Crepe 的 H / B / I 和 WYSIWYG、Source（CM6），大纲是 “title: Yworld sample” 和 “Hello M0”，标题和粗体还是 Markdown 的样子，没有留下 SuperDoc 的字体下拉、100% 或 Editable。Cmd+W 关掉三个标签后是空窗口。再单独打开这份 Markdown，版式和关掉之前一样。
+- 引擎块加载之后再关再开：PDF 和 DOCX 都先打开过。关掉 PDF 再打开，工具栏还在，正文仍是 “Yworld M0 PDF test”。关掉 DOCX 再打开，SuperDoc 工具栏还在，夹具的两行字还在。
+- 上午打开 DOCX 前弹出的 “Unsaved snapshots found” 不是测量运行留下的。点放弃时目录已被删空（目录时间 12:33:41）。下午先清空快照目录，再做「高亮 → 增量保存 → 退出 → 再启动」。保存刚结束时目录是 0 个；约 2 秒后出现 1 个新目录。只看了目录名和时间，没有读快照内容。再启动会弹出同一个对话框，条目文件名是 `sample.pdf`。`main`（`9d34952`）的临时 release 包同样复现。这是原有缺陷，不在这次拆包里修。步骤见 [DEVELOPER_LOG.md](./DEVELOPER_LOG.md)。
 - Windows：没有测。
 
 ## 检查

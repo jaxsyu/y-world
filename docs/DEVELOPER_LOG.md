@@ -12,7 +12,21 @@ Rolldown 把 `manualChunks` 收成一组，并默认递归收依赖。React、Vu
 
 `main` 没有性能埋点。没有 cherry-pick 预览分支，只手抄了打点和测量脚本。块图在 `main` 和 `feature/preview-mode` 上都有这条边。`pnpm --filter @yworld/desktop check:chunks` 只做本地命令，没接 CI。Markdown 仍是静态加载。
 
-**验证：** Apple M1，macOS 13.7.8。带埋点的 release 包首屏合计从 9,111,164 字节降到 2,257,442。`fixtures/sample.md` 的 `first_screen` 冷启动中位数从 1393 ms 降到 952 ms。连续两次 Vite 构建的块图一致。`pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build`、`cargo test`、`cargo clippy -- -D warnings` 通过。搜索、批注、保存、标签切换和 Windows 没有测。
+**验证：** Apple M1，macOS 13.7.8。带埋点的 release 包首屏合计从 9,111,164 字节降到 2,257,442。`fixtures/sample.md` 的 `first_screen` 冷启动中位数从 1393 ms 降到 952 ms。连续两次 Vite 构建的块图一致。`pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build`、`cargo test`、`cargo clippy -- -D warnings` 通过。
+
+同一份 release `.app` 上补了行为。用的是夹具副本。PDF：查找 “M0” 为 1/1，高亮后增量保存，macOS 预览里黄条还在。DOCX：改第二段并保存后，Pages 和 `textutil` 都能看到 `YWCHK1215`。这台机器没有 Microsoft Word，没有用 Word 打开。三个标签来回切换、关掉再单独打开 Markdown，Crepe 工具栏和标题样式还在，没有带上 SuperDoc 的工具栏。引擎块已经加载之后，PDF 和 DOCX 各自关掉再打开，工具栏和正文都还在。这次改动没有碰保存路径。Windows 没有测。细节在 [LAZY_ENGINE_CHUNKS.md](./LAZY_ENGINE_CHUNKS.md)「行为」。
+
+---
+
+## 2026-12-15 — 增量保存之后仍弹出恢复快照
+
+独立缺陷。`main`（`9d34952`）和 `perf/lazy-engine-chunks` 都会出现。不修，不阻塞这次合并。没有改快照或保存逻辑。
+
+**复现：** Apple M1，macOS 15.8.4。快照目录先清空。打开 `sample.pdf` 的副本，把 “Yworld M0 PDF test” 高亮，再增量保存。保存刚结束时快照目录是 0 个；约 2 秒后出现 1 个新目录。只看了目录名和时间戳，没有读内容。退出后再启动，出现 “Unsaved snapshots found”，条目文件名是 `sample.pdf`。磁盘上的 PDF 已经从 593 字节变成 1681 字节，高亮在文件里。
+
+`main` 的包打在临时 cargo 目录，没有替换 `/Applications/Yworld.app`。拆包分支用仓库里的 release 包，同样的步骤、同样的对话框。
+
+保存命令当时会清掉这个文件的快照。清掉之后，恢复定时器仍会再写一份。这条定时器在 `main` 上就有，这次拆包没有改它。
 
 ---
 
