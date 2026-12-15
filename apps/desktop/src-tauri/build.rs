@@ -5,8 +5,8 @@ fn main() {
     if std::env::var("YWORLD_OPEN_PROBE").ok().as_deref() == Some("1") {
         println!("cargo:rustc-env=YWORLD_OPEN_PROBE=1");
     }
-    let attrs = tauri_build::Attributes::new().app_manifest(
-        tauri_build::AppManifest::new().commands(&[
+    let attrs =
+        tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(&[
             "register_paths",
             "pick_open_files",
             "read_file_bytes",
@@ -31,6 +31,9 @@ fn main() {
             "write_bytes_to_path",
             "perf_record",
             "preview_navigate",
+            "preview_list_apps",
+            "preview_open_with",
+            "preview_choose_app",
             "preview_external",
             "preview_image",
             "preview_prompt",
@@ -44,8 +47,7 @@ fn main() {
             "editor_handoff_failed",
             "take_editor_handoff",
             "reveal_in_finder",
-        ]),
-    );
+        ]));
     if let Err(error) = tauri_build::try_build(attrs) {
         panic!("tauri build failed: {error}");
     }

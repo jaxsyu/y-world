@@ -34,12 +34,22 @@
       </div>
       <div class="actions">
         <button id="edit" disabled>在 Yworld 中编辑</button>
-        <button id="more" aria-expanded="false" aria-label="更多操作" disabled>
+        <button
+          id="more"
+          aria-expanded="false"
+          aria-controls="open-menu"
+          aria-label="打开方式"
+          title="打开方式"
+          disabled
+        >
           <svg viewBox="0 0 20 20" aria-hidden="true">
             <path d="m5 8 5 5 5-5" />
           </svg>
         </button>
-        <button id="reveal" hidden>在访达中显示</button>
+        <div id="open-menu" role="group" aria-label="打开方式" hidden>
+          <div id="external-apps"></div>
+          <button id="reveal">在访达中显示</button>
+        </div>
       </div>
     </header>
     <section id="prompt" hidden>

@@ -214,6 +214,7 @@ async function askOnFirstFrame(id: string) {
 }
 
 function disposePage() {
+  closeMenu();
   page.abort();
   closeSearch();
   closeImage();
@@ -296,6 +297,7 @@ async function showFile(id: string, fragment = "") {
 
 async function navigate(action: "follow" | "back" | "forward", href?: string) {
   if (busy) return;
+  closeMenu();
   busy = true;
   try {
     const next = await invoke<Navigation>("preview_navigate", {
@@ -366,20 +368,62 @@ for (const type of ["auxclick", "contextmenu", "dragstart"])
       e.preventDefault();
   });
 
-function menu(open: boolean) {
-  el("reveal").hidden = !open;
-  el("more").setAttribute("aria-expanded", String(open));
+let menuSession: AbortController | undefined;
+function closeMenu() {
+  menuSession?.abort();
+  menuSession = undefined;
+  el("open-menu").hidden = true;
+  el("external-apps").replaceChildren();
+  el("more").setAttribute("aria-expanded", "false");
 }
-button("more").onclick = () => menu(!!el("reveal").hidden);
-document.addEventListener("click", (e) => {
-  if (!(e.target instanceof Element && e.target.closest("#more"))) menu(false);
-});
-button("reveal").onclick = () =>
+button("more").onclick = async () => {
+  if (menuSession) return closeMenu();
+  if (busy || !fileId) return;
+  menuSession = new AbortController();
+  const { signal } = menuSession;
+  const id = fileId;
+  el("more").setAttribute("aria-expanded", "true");
+  el("open-menu").hidden = false;
+  if (!navigator.platform.startsWith("Mac")) return;
+  const apps = el("external-apps");
+  apps.textContent = "正在查找应用…";
+  try {
+    const { populate } = await import("./open-with");
+    if (signal.aborted) return;
+    await populate(apps, id, signal, async (event, action) => {
+      if (!event.isTrusted || busy || signal.aborted || id !== fileId) return;
+      closeMenu();
+      busy = true;
+      try {
+        await action();
+      } catch {
+        if (id === fileId) notice("无法打开，请检查文件或应用后重试");
+      } finally {
+        busy = false;
+      }
+    });
+  } catch {
+    if (!signal.aborted) apps.textContent = "无法获取应用列表";
+  }
+};
+function dismissMenu(e: Event) {
+  if (
+    menuSession &&
+    !(e.target instanceof Element && e.target.closest("#more,#open-menu"))
+  )
+    closeMenu();
+}
+document.addEventListener("click", dismissMenu);
+document.addEventListener("focusin", dismissMenu);
+button("reveal").onclick = () => {
+  closeMenu();
   void invoke("reveal_in_finder", { fileId }).catch(() =>
     notice("无法显示文件"),
   );
+};
 async function edit() {
   if (busy || !fileId) return;
+  closeMenu();
   busy = true;
   const title = button("edit").textContent;
   button("edit").textContent = "正在打开…";
@@ -417,8 +461,10 @@ el("prompt").onclick = async (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (!lightbox.hidden) closeImage();
-    else if (!el("reveal").hidden) menu(false);
-    else closeSearch();
+    else if (menuSession) {
+      closeMenu();
+      button("more").focus();
+    } else closeSearch();
     return;
   }
   if (!e.metaKey && !e.ctrlKey) return;

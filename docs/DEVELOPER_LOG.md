@@ -4,6 +4,15 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ---
 
+## 2026-12-16 — 预览阶段 2D 的外部应用发现和临时打开通过 macOS 验收
+
+风险档为高，分支 `feature/preview-mode`。经用户批准，预览窗口仅新增 `preview_list_apps`、`preview_open_with`、`preview_choose_app` 三项专用命令及对应权限。未增加通用 Opener、选择器或写权限，未改依赖、偏好、系统关联与文件保存。
+
+- macOS 下拉菜单按需查询当前 Markdown 或 PDF 的默认和兼容应用，可手动选择其他应用或在访达中显示文件。临时打开保留预览。Rust 复核已交付的只读会话、窗口、真实文件及应用身份，排除 Yworld，启动前再次确认当前文件。取消选择不启动应用。
+- 用户确认独立调试包 `Yworld 2D.app` 的 8 项验收均通过，覆盖中文空格路径、默认及指定应用、取消、递归拦截、链接和切页、访达、PDF、编辑与批注交接、偏好和文件校验。3 份临时样本 SHA-256 核对通过。
+- `cargo test --offline --locked` 常规 53 项通过，另行运行 2 项 macOS 系统测试均通过。并行打包时 rustdoc 曾缺少中间库，串行复跑通过。Clippy 严格检查、修改文件格式检查、`pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build:vite`、`pnpm check:chunks` 和 `git diff --check` 通过。Vitest 32 个文件共 166 项通过，保留 1 条既有 Fast Refresh 警告。离线 Chrome 模拟 IPC 验证过期响应、重复点击、启动失败和长列表。另用不存在的应用验证 Opener 失败返回。
+- Apple M1、macOS 15.8.4 arm64，调试包内 Vite 生产构建取样 1 次，冷、热启动不适用。入口隔离通过，静态 JS 共 3 个文件，原始 217,301 字节，gzip 69,198 字节。按需加载的菜单 JS 为 1,001 / 618 字节。Windows、macOS 12、release 构建和正式安装环境的文件关联未测。
+
 ## 2026-12-16 — 预览阶段 2C 的数学排版和代码高亮通过 macOS 验收
 
 风险档为中，分支 `feature/preview-mode`。经用户确认，桌面端直接声明 Crepe 使用的 `katex@0.19.1`，新增 `highlight.js@11.11.1`。未升级其他依赖，未改编辑器、Rust、权限或保存机制。

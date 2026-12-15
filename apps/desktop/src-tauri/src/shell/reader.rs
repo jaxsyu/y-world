@@ -1,4 +1,6 @@
 //! Reader-only IPC. Window ownership and paths are always resolved in Rust.
+mod external_apps;
+
 use super::{
     focus_editor, focus_existing_preview, is_preview_label, path_key, shell, HandshakeSlot,
 };
@@ -108,6 +110,36 @@ fn allowed(path: &Path) -> bool {
         DocumentFormat::from_path(path),
         DocumentFormat::Markdown | DocumentFormat::Pdf
     )
+}
+
+#[tauri::command]
+pub async fn preview_list_apps(
+    window: WebviewWindow,
+    file_id: String,
+) -> Result<Vec<external_apps::AppInfo>> {
+    tauri::async_runtime::spawn_blocking(move || external_apps::list(&window, &file_id))
+        .await
+        .map_err(|_| "list failed")?
+}
+
+#[tauri::command]
+pub async fn preview_open_with(
+    window: WebviewWindow,
+    file_id: String,
+    app_id: String,
+) -> Result<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        external_apps::open_with(&window, &file_id, &app_id)
+    })
+    .await
+    .map_err(|_| "open failed")?
+}
+
+#[tauri::command]
+pub async fn preview_choose_app(window: WebviewWindow, file_id: String) -> Result<bool> {
+    tauri::async_runtime::spawn_blocking(move || external_apps::choose(&window, &file_id))
+        .await
+        .map_err(|_| "selection failed")?
 }
 
 fn decode_path(raw: &str) -> Result<String> {

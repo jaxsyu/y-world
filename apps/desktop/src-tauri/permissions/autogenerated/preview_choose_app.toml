@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-preview-choose-app"
+description = "Enables the preview_choose_app command without any pre-configured scope."
+commands.allow = ["preview_choose_app"]
+
+[[permission]]
+identifier = "deny-preview-choose-app"
+description = "Denies the preview_choose_app command without any pre-configured scope."
+commands.deny = ["preview_choose_app"]

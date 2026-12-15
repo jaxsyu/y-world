@@ -113,7 +113,7 @@ header {
 #more:hover {
   filter: brightness(1.06);
 }
-#reveal,
+#open-menu,
 #notice {
   z-index: 3;
   position: absolute;
@@ -123,12 +123,47 @@ header {
   box-shadow: 0 5px 24px #0002;
   padding: 10px 16px;
 }
-#reveal {
+#open-menu {
   top: calc(100% + 6px);
   right: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(264px, 90vw);
+  max-height: min(480px, 72vh);
+  padding: 5px;
+  color: var(--sidebar-text);
 }
-#reveal:hover {
+#open-menu button {
+  width: 100%;
+  flex-shrink: 0;
+  justify-content: flex-start;
+  padding: 6px 10px;
+}
+#open-menu button:hover {
   background: var(--sidebar-active);
+}
+#external-apps:not(:empty) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+  padding-bottom: 4px;
+}
+.app-list {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#external-apps span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#external-apps small {
+  display: block;
+  padding: 7px 10px 3px;
+  color: var(--sidebar-muted);
+  font-size: 12px;
 }
 #notice {
   bottom: 24px;
