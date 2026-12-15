@@ -15,6 +15,7 @@
     "test:watch": "vitest",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "check:chunks": "node scripts/chunk-graph.mjs --check",
     "e2e": "playwright test"
   },
   "dependencies": {
