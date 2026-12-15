@@ -88,6 +88,37 @@ Rolldown 把 `manualChunks` 收成一组，并默认递归收依赖。React、Vu
 
 ---
 
+## 2026-12-15 — 预览模式阶段 0
+
+**文档：** [PREVIEW_BASELINE.md](./PREVIEW_BASELINE.md)、[PREVIEW_SPIKE_REPORT.md](./PREVIEW_SPIKE_REPORT.md)、[Yworld_项目开发说明.md](./Yworld_项目开发说明.md)「无文件冷启动」。
+
+**做了什么**
+
+- 性能记录只在 `YWORLD_PERF=1` 和构建期 `VITE_YWORLD_PERF=1` 时启用。默认配置仍自动创建主窗口。
+- 增加独立的 `preview.html`。生产构建里该入口为 3761 字节，不含编辑器依赖。
+- 窗口、握手、交接、asset 和自定义协议放在 `YWORLD_PREVIEW_SPIKE=1` 加 `tauri.spike.conf.json` 的包里。没有改默认 `tauri.conf.json`，也没有替换 `/Applications/Yworld.app`。
+- 用固定片段对比了编辑器结构和 `remark-parse` / `remark-gfm` / `remark-rehype`。差异写在 spike 报告里。
+
+**命令与结果**
+
+- `pnpm exec tsc --noEmit` 通过。
+- `pnpm exec eslint` 对改动文件：0 error，`markdown-engine.tsx` 有一条原有的 react-refresh warning。
+- `pnpm exec vitest run src/features/markdown/preview-parse-diff.test.ts`：1 项通过。
+- `pnpm exec vite build` 通过。预览入口隔离检查为 yes。
+- `VITE_YWORLD_PERF=1 pnpm exec tauri build --bundles app` 通过。基线见 PREVIEW_BASELINE.md。`purge` 失败，冷缓存未测。
+- `pnpm exec tauri build --bundles app --config src-tauri/tauri.spike.conf.json` 通过。窗口移出屏幕后跑了无文件、命令行打开、同一路径聚焦、交接、交接失败、asset、关闭窗口和打不开的文件。
+- 自定义协议第一次 `fetch` 失败。补上 `Access-Control-Allow-Origin: *` 后重编，窗口 `pa` 为 200，窗口 `pb` 为 403。两边的 asset URL 都是 200。
+- `cargo test --lib --offline`：20 项通过。`cargo clippy --lib --offline -- -A clippy::needless_borrow` 通过。`cargo clippy -- -D warnings` 会碰到 `markdown_asset.rs` 里原有的 needless_borrow，这次没有改那些测试。
+
+**未解决**
+
+- Windows 未测。macOS 12 未测。这台 macOS 13.7 的 WKWebView 没有 Custom Highlight。
+- 未安装的 spike 包收不到 Finder `Opened`。没有替换已安装应用。
+- 磁盘冷缓存没有测成。移出屏幕的测量里，个别 `first_screen` 被 `requestAnimationFrame` 拖得很长。
+- 首屏 HTML 仍预加载 SuperDoc 和 EmbedPDF。这条是拆包合并前的测量。
+
+---
+
 ## 2026-12-13 — 编辑器主题、关闭确认、大纲与恢复快照
 
 **文档：** [Yworld_项目开发说明.md](./Yworld_项目开发说明.md)「Markdown」「备份与恢复」；根目录 [会话延续.md](../会话延续.md)。

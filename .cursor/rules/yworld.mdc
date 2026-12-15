@@ -25,3 +25,4 @@ Local-first desktop document app (macOS/Windows). **Priority:** file safety > fi
 - Do not mark unverified DOCX/PDF edit capabilities as supported.
 - No document bodies, API keys, or full local paths in logs.
 - Tests use `fixtures/` and temp dirs only.
+- Asset protocol file grants are application-wide. Allowing a file for one window lets other windows read that asset URL. Do not use `allow_file` to isolate a preview window.
