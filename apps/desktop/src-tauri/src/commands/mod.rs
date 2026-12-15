@@ -10,7 +10,9 @@ use crate::file_service::{
     DocumentFormat, FileSessionStore, OpenedFileDto, ResolvedMarkdownAsset, SaveResultDto,
 };
 use crate::recents::{RecentEntryDto, RecentsStore};
-use crate::recovery::{RecoveryListing, RecoveryStore};
+use crate::recovery::{
+    commit_recovery_snapshot, save_and_drop_snapshots, RecoveryListing, RecoveryStore,
+};
 
 pub struct AppState {
     pub sessions: Arc<FileSessionStore>,
@@ -113,15 +115,17 @@ pub fn save_file_bytes(
     bytes: Vec<u8>,
     edit_generation: u64,
 ) -> Result<SaveResultDto, String> {
-    let result = state
-        .sessions
-        .save(&file_id, bytes, edit_generation)
-        .map_err(|e| e.to_string())?;
+    let result = save_and_drop_snapshots(
+        &state.sessions,
+        &state.recovery,
+        &file_id,
+        bytes,
+        edit_generation,
+    )?;
     if result.ok {
         if let Ok(path) = state.sessions.path_for_session(&file_id) {
             let _ = state.recents.add(&path);
         }
-        let _ = state.recovery.remove_snapshots_for_file(&file_id);
     }
     Ok(result)
 }
@@ -142,21 +146,13 @@ pub fn write_recovery_snapshot(
     bytes: Vec<u8>,
     edit_generation: u64,
 ) -> Result<(), String> {
-    let path = state
-        .sessions
-        .path_for_session(&file_id)
-        .map_err(|e| e.to_string())?;
-    // One live snapshot per file. Older copies are crash leftovers, not a history.
-    let _ = state.recovery.remove_snapshots_for_file(&file_id);
-    let meta = state
-        .recovery
-        .write_snapshot(&file_id, &path, &bytes, edit_generation)
-        .map_err(|e| e.to_string())?;
-    // Close can win the race: the user already discarded, so do not leave a snapshot.
-    if state.sessions.path_for_session(&file_id).is_err() {
-        let _ = state.recovery.remove_snapshot(&meta.snapshot_id);
-    }
-    Ok(())
+    commit_recovery_snapshot(
+        &state.sessions,
+        &state.recovery,
+        &file_id,
+        &bytes,
+        edit_generation,
+    )
 }
 
 #[tauri::command]
