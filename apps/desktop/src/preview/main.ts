@@ -1,250 +1,416 @@
 import { invoke } from "@tauri-apps/api/core";
+import { decodeMarkdownBytes } from "@/core/markdown-encoding";
+import { passthroughAssetUrl } from "@/features/markdown/markdown-asset-ref";
+import { linkKind, renderMarkdown } from "./render";
+import { clearMatches, findMatches } from "./find";
+import "./preview.css";
 
-interface PreviewDelivery {
-  fileId?: string | null;
-  error?: string | null;
+interface Delivery {
+  fileId?: string;
+  error?: string;
   prompt?: boolean;
-  assetUrl?: string | null;
+  assetUrl?: string;
+}
+interface Navigation {
+  fileId: string;
+  fragment: string;
+  canBack: boolean;
+  canForward: boolean;
+  focused: boolean;
+}
+const el = (id: string) => document.getElementById(id)!;
+const button = (id: string) => el(id) as HTMLButtonElement;
+const article = document.querySelector("article")!;
+const main = document.querySelector("main")!;
+const query = el("query") as HTMLInputElement;
+const front = el("front") as HTMLDetailsElement;
+const outline = el("outline");
+const lightbox = el("lightbox");
+let fileId = "";
+let byId = new Map<string, Element>();
+let busy = false;
+let noticeTimer = 0;
+function notice(message: string) {
+  el("notice").textContent = message;
+  el("notice").hidden = false;
+  clearTimeout(noticeTimer);
+  noticeTimer = window.setTimeout(() => (el("notice").hidden = true), 3200);
 }
 
-interface SpikeMode {
-  handoff: boolean;
-  asset: boolean;
+const dark = matchMedia("(prefers-color-scheme: dark)");
+function theme() {
+  document.documentElement.dataset.theme = dark.matches ? "dark" : "light";
 }
-
-interface AssetUrls {
-  assetUrl: string;
-  customUrl: string;
-}
-
-function setStatus(text: string): void {
-  const node = document.getElementById("status");
-  if (node) {
-    node.textContent = text;
+theme();
+dark.addEventListener("change", theme);
+let zoom = 100;
+function setZoom(value: number) {
+  zoom = Math.min(250, Math.max(60, value || 100));
+  el("page").style.fontSize = (17 * zoom) / 100 + "px";
+  el("reset").textContent = zoom + "%";
+  try {
+    localStorage.setItem("yw-preview-zoom", String(zoom));
+  } catch {
+    /* session-only zoom */
   }
 }
+try {
+  setZoom(Number(localStorage.getItem("yw-preview-zoom")));
+} catch {
+  setZoom(100);
+}
+button("minus").onclick = () => setZoom(zoom - 10);
+button("plus").onclick = () => setZoom(zoom + 10);
+button("reset").onclick = () => setZoom(100);
 
-async function report(kind: string, ok: boolean, code: string): Promise<void> {
-  await invoke("spike_report", { kind, ok, code });
+let found = { matches: [] as HTMLElement[][], truncated: false };
+let current = -1;
+function move(delta: number) {
+  const { matches, truncated } = found;
+  matches[current]?.forEach((m) => m.classList.remove("current"));
+  current = matches.length
+    ? (current + delta + matches.length) % matches.length
+    : -1;
+  matches[current]?.forEach((m) => m.classList.add("current"));
+  const first = matches[current]?.[0];
+  if (first) {
+    for (let p = first.parentElement; p && p !== article; p = p.parentElement)
+      if (p instanceof HTMLDetailsElement) p.open = true;
+    first.scrollIntoView({ block: "center" });
+  }
+  el("count").textContent =
+    current + 1 + " / " + matches.length + (truncated ? "+" : "");
+}
+function search() {
+  current = -1;
+  found = findMatches(article, query.value);
+  move(1);
+}
+function closeSearch() {
+  clearMatches(article);
+  found = { matches: [], truncated: false };
+  el("search").hidden = true;
+  query.value = "";
+}
+button("find").onclick = () => {
+  el("search").hidden = false;
+  query.focus();
+  query.select();
+  if (!query.value) search();
+};
+query.oninput = search;
+query.onkeydown = (e) => {
+  if (e.key === "Enter" && !e.isComposing) move(e.shiftKey ? -1 : 1);
+};
+button("next").onclick = () => move(1);
+button("previous").onclick = () => move(-1);
+button("close-search").onclick = closeSearch;
+
+function toggleOutline(show: boolean) {
+  outline.hidden = !show;
+  button("outline-toggle").setAttribute("aria-expanded", String(show));
+}
+let wantsOutline = innerWidth > 680;
+button("outline-toggle").onclick = () =>
+  toggleOutline((wantsOutline = !!outline.hidden));
+function jump(fragment: string) {
+  if (!fragment) {
+    main.scrollTop = 0;
+    return;
+  }
+  let decoded = fragment;
+  try {
+    decoded = decodeURIComponent(fragment);
+  } catch {
+    /* literal % */
+  }
+  const target =
+    byId.get(fragment) ??
+    byId.get(decoded) ??
+    byId.get("yw-h-" + decoded.toLowerCase());
+  if (target) target.scrollIntoView({ block: "start" });
+  else notice("未找到该标题");
 }
 
-async function show(reason: "first_frame" | "error"): Promise<void> {
-  await invoke("preview_show", { reason });
-}
-
-function highlightCode(): string {
-  const agent = navigator.userAgent;
-  const match = /AppleWebKit\/([\d.]+)/.exec(agent);
-  return match ? `webkit-${match[1]}` : "webkit-unknown";
-}
-
-async function checkHighlight(): Promise<void> {
-  const cssWithHighlights = (
-    globalThis as {
-      CSS?: {
-        highlights?: {
-          set: (name: string, value: unknown) => void;
-          has: (name: string) => boolean;
+let mediaObserver: IntersectionObserver | undefined;
+function loadMedia() {
+  const id = fileId;
+  mediaObserver = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const node = entry.target as HTMLImageElement | HTMLMediaElement;
+        mediaObserver?.unobserve(node);
+        const src = node.dataset.source ?? "";
+        const fail = () => {
+          const error = document.createElement("span");
+          error.className = "image-error";
+          error.textContent =
+            node instanceof HTMLImageElement ? "无法加载图片" : "无法加载媒体";
+          node.replaceWith(error);
         };
-      };
-    }
-  ).CSS;
-  const HighlightCtor = (
-    globalThis as { Highlight?: new (range: Range) => unknown }
-  ).Highlight;
-  const apiPresent =
-    typeof cssWithHighlights?.highlights !== "undefined" &&
-    typeof HighlightCtor === "function";
-  let constructed = false;
-  if (apiPresent && cssWithHighlights?.highlights && HighlightCtor) {
-    try {
-      const range = document.createRange();
-      range.selectNodeContents(document.body);
-      const highlight = new HighlightCtor(range);
-      cssWithHighlights.highlights.set("yworld-spike", highlight);
-      constructed = cssWithHighlights.highlights.has("yworld-spike");
-    } catch {
-      constructed = false;
-    }
-  }
-  await report(
-    "highlight",
-    constructed,
-    apiPresent ? highlightCode() : "api-absent",
+        node.onerror = fail;
+        const url = passthroughAssetUrl(src);
+        if (url && (node instanceof HTMLImageElement || /^https?:/i.test(url)))
+          node.src = url;
+        else if (src && node instanceof HTMLImageElement) {
+          void invoke<string>("preview_image", { fileId: id, src })
+            .then((url) => {
+              if (fileId === id && node.isConnected) node.src = url;
+            })
+            .catch(fail);
+        } else fail();
+      }
+    },
+    { root: main, rootMargin: "400px" },
   );
+  article
+    .querySelectorAll("img,video,audio")
+    .forEach((node) => mediaObserver!.observe(node));
 }
 
-async function checkAcl(): Promise<void> {
-  let code = "other";
-  try {
-    await invoke("save_file_bytes", {
-      fileId: "spike-missing",
-      bytes: [],
-      editGeneration: 0,
-    });
-    code = "command-ok";
-  } catch (error) {
-    const message = String(error);
-    if (message.includes("not allowed")) {
-      code = "acl-denied";
-    } else if (message.includes("not found")) {
-      code = "command-ran";
-    }
+function closeImage() {
+  lightbox.hidden = true;
+  lightbox.querySelector("img")!.removeAttribute("src");
+}
+lightbox.onclick = closeImage;
+function status(text: string) {
+  el("status").hidden = !text;
+  el("status").textContent = text;
+}
+async function showFile(id: string, prompt = false, fragment = "") {
+  closeSearch();
+  closeImage();
+  mediaObserver?.disconnect();
+  byId.clear();
+  article.replaceChildren();
+  outline.replaceChildren();
+  toggleOutline(false);
+  button("outline-toggle").disabled = true;
+  front.hidden = true;
+  front.open = false;
+  el("prompt").hidden = true;
+  status("正在打开…");
+  main.scrollTop = 0;
+  fileId = id;
+  const meta = await invoke<{ format: string; displayName: string }>(
+    "get_file_meta",
+    { fileId },
+  );
+  el("name").textContent = document.title = meta.displayName;
+  const pdf = meta.format === "pdf";
+  button("edit").textContent = pdf ? "进入批注" : "在 Yworld 中编辑";
+  button("edit").disabled = button("more").disabled = false;
+  button("find").disabled = meta.format !== "markdown";
+  if (
+    prompt &&
+    (await invoke<boolean>("preview_prompt", { fileId }).catch(() => {
+      notice("无法读取打开偏好");
+      return false;
+    }))
+  ) {
+    el("question").textContent =
+      "以后从系统打开 " + (pdf ? "PDF" : "Markdown") + " 文件时";
+    el("prompt").hidden = false;
   }
-  await report("acl", code === "command-ran" || code === "command-ok", code);
-}
-
-async function fetchCode(url: string): Promise<string> {
-  try {
-    const response = await fetch(url);
-    return `status-${response.status}`;
-  } catch {
-    return "fetch-failed";
+  if (pdf) {
+    status("PDF 预览尚未开放，可点击「进入批注」阅读。");
+    return;
   }
-}
-
-async function checkAssets(): Promise<void> {
-  const urls = await invoke<AssetUrls>("spike_asset_urls");
-  const globalCode = urls.assetUrl
-    ? await fetchCode(urls.assetUrl)
-    : "missing-url";
-  const customCode = urls.customUrl
-    ? await fetchCode(urls.customUrl)
-    : "missing-url";
-  await report("asset_global", globalCode === "status-200", globalCode);
-  await report("asset_custom", customCode === "status-200", customCode);
-}
-
-async function readLength(fileId: string): Promise<number> {
+  if (meta.format !== "markdown") {
+    status("暂不支持预览此格式");
+    return;
+  }
   const bytes = await invoke<number[]>("read_file_bytes", { fileId });
-  return bytes.length;
+  const decoded = decodeMarkdownBytes(new Uint8Array(bytes));
+  if (!decoded.ok) throw new Error("encoding");
+  const result = renderMarkdown(decoded.text);
+  byId = result.byId;
+  front.hidden = result.frontMatter == null;
+  front.querySelector("pre")!.textContent = result.frontMatter;
+  for (const item of result.outline) {
+    const link = document.createElement("button");
+    const number = document.createElement("span");
+    number.textContent = String(Number(item.target) + 1).padStart(2, "0");
+    link.append(number, item.title);
+    link.style.paddingLeft = 10 + 10 * (item.level - 1) + "px";
+    link.onclick = () => {
+      outline.querySelector("[aria-current]")?.removeAttribute("aria-current");
+      link.setAttribute("aria-current", "true");
+      jump(item.id);
+      if (innerWidth <= 680) toggleOutline(false);
+    };
+    outline.append(link);
+  }
+  button("outline-toggle").disabled = !result.outline.length;
+  toggleOutline(wantsOutline && !!result.outline.length);
+  article.append(result.content);
+  status("");
+  loadMedia();
+  if (fragment) jump(fragment);
 }
 
-function reportSignal(kind: string): void {
-  void invoke("preview_signal", { kind }).catch(() => {
-    /* The spike page does not have this command. */
-  });
-}
-
-async function productionPreview(): Promise<void> {
-  reportSignal("script");
-  queueMicrotask(() => reportSignal("microtask"));
-  window.setTimeout(() => reportSignal("timer"), 0);
-  window.setTimeout(() => reportSignal("timer-50"), 50);
-  void document.fonts.ready.then(() => reportSignal("fonts"));
-  window.requestAnimationFrame(() => reportSignal("raf"));
+async function navigate(action: "follow" | "back" | "forward", href?: string) {
+  if (busy) return;
+  busy = true;
   try {
-    await invoke("save_file_bytes", {
-      fileId: "missing",
-      bytes: [],
-      editGeneration: 0,
+    const next = await invoke<Navigation>("preview_navigate", {
+      fileId,
+      action,
+      href,
     });
-    reportSignal("acl-allowed");
-  } catch (error) {
-    reportSignal(
-      String(error).includes("not allowed") ? "acl-denied" : "acl-other",
+    if (next.focused) return;
+    button("back").disabled = !next.canBack;
+    button("forward").disabled = !next.canForward;
+    await showFile(next.fileId, false, next.fragment).catch(() =>
+      status("无法读取或解析此文档"),
     );
-  }
-
-  const delivery = await invoke<PreviewDelivery | null>("preview_ready");
-  const edit = document.getElementById("edit");
-  if (delivery?.error) {
-    setStatus(delivery.error);
-    if (edit instanceof HTMLButtonElement) {
-      edit.hidden = false;
-      edit.addEventListener("click", () => {
-        void invoke("open_in_editor", { fileId: delivery.fileId ?? null }).catch(
-          () => {
-            setStatus("暂时无法打开编辑器，预览窗口仍在");
-          },
-        );
-      });
-    }
-    await invoke("preview_show", { reason: "error" });
-    return;
-  }
-  if (!delivery?.fileId) {
-    setStatus("没有文件");
-    await invoke("preview_show", { reason: "error" });
-    return;
-  }
-  setStatus("正在打开");
-  if (delivery.assetUrl) {
-    const loaded = new Image();
-    loaded.onload = () => reportSignal("asset-load");
-    loaded.onerror = () => reportSignal("asset-error");
-    loaded.src = delivery.assetUrl;
-    const blocked = new Image();
-    blocked.onload = () => reportSignal("asset-bad-load");
-    blocked.onerror = () => reportSignal("asset-bad-error");
-    blocked.src = "ywasset://localhost/not-a-real-token";
-  }
-  window.setTimeout(() => {
-    void invoke("preview_show", { reason: "signal" });
-  }, 0);
-}
-
-async function main(): Promise<void> {
-  await checkHighlight();
-  await checkAcl();
-  const mode = await invoke<SpikeMode>("spike_mode");
-  if (mode.asset) {
-    await checkAssets();
-    setStatus("资源检查已完成");
-    await show("first_frame");
-    return;
-  }
-  const delivery = await invoke<PreviewDelivery | null>("preview_ready");
-  if (!delivery) {
-    setStatus("没有文件");
-    await show("error");
-    return;
-  }
-  if (delivery.error) {
-    setStatus(delivery.error);
-    await show("error");
-    return;
-  }
-  if (!delivery.fileId) {
-    setStatus("没有文件");
-    await show("error");
-    return;
-  }
-  try {
-    const length = await readLength(delivery.fileId);
-    setStatus(`已读取 ${length} 字节`);
-    await show("first_frame");
   } catch {
-    setStatus("读取失败");
-    await show("error");
-    return;
-  }
-  if (mode.handoff) {
-    try {
-      await invoke("open_in_editor", { fileId: delivery.fileId });
-      setStatus("已请求进入编辑器");
-    } catch {
-      setStatus("交接失败，预览窗口仍在");
-    }
+    notice("无法打开此链接，仅支持相对路径的 Markdown 和 PDF 文件");
+  } finally {
+    busy = false;
   }
 }
+button("back").onclick = () => void navigate("back");
+button("forward").onclick = () => void navigate("forward");
 
-void (async () => {
+article.onclick = async (e) => {
+  const target = e.target;
+  if (!(target instanceof Element)) return;
+  const copy = target.closest("pre button");
+  if (copy) {
+    const code = copy.parentElement!.querySelector("code")!.textContent ?? "";
+    try {
+      await navigator.clipboard.writeText(code.replace(/\n$/, ""));
+      notice("已复制");
+    } catch {
+      notice("无法访问剪贴板，请手动复制");
+    }
+    return;
+  }
+  const anchor = target.closest("a");
+  if (anchor) {
+    e.preventDefault();
+    if (!e.isTrusted) return;
+    const href = anchor.getAttribute("href") ?? "";
+    switch (linkKind(href)) {
+      case "anchor":
+        jump(href.slice(1));
+        break;
+      case "external":
+        await invoke("preview_external", { fileId, href }).catch(() =>
+          notice("无法打开外部链接"),
+        );
+        break;
+      case "local":
+        await navigate("follow", href);
+        break;
+      default:
+        notice("已拦截此链接");
+    }
+  } else if (target instanceof HTMLImageElement && target.src) {
+    const image = lightbox.querySelector("img")!;
+    image.src = target.src;
+    image.alt = target.alt;
+    lightbox.hidden = false;
+    lightbox.querySelector("button")!.focus();
+  }
+};
+for (const type of ["auxclick", "contextmenu", "dragstart"])
+  article.addEventListener(type, (e) => {
+    if (e.target instanceof Element && e.target.closest("a,img"))
+      e.preventDefault();
+  });
+
+function menu(open: boolean) {
+  el("reveal").hidden = !open;
+  el("more").setAttribute("aria-expanded", String(open));
+}
+button("more").onclick = () => menu(!!el("reveal").hidden);
+document.addEventListener("click", (e) => {
+  if (!(e.target instanceof Element && e.target.closest("#more"))) menu(false);
+});
+button("reveal").onclick = () =>
+  void invoke("reveal_in_finder", { fileId }).catch(() =>
+    notice("无法显示文件"),
+  );
+function edit() {
+  if (busy || !fileId) return;
+  button("edit").disabled = true;
+  void invoke("open_in_editor", { fileId })
+    .catch(() => notice("暂时无法打开编辑器，预览窗口仍在"))
+    .finally(() => {
+      button("edit").disabled = false;
+    });
+}
+button("edit").onclick = edit;
+el("prompt").onclick = async (e) => {
+  const choice = (e.target as HTMLElement).dataset.choice;
+  if (!choice || busy) return;
+  busy = true;
+  try {
+    const saved = await invoke<boolean>("preview_prompt", { fileId, choice });
+    el("prompt").hidden = true;
+    notice(
+      saved
+        ? "已保存，可在 设置 › 通用 › 打开方式 修改"
+        : "打开偏好已在其他窗口更改",
+    );
+    busy = false;
+    if (saved && choice === "edit") edit();
+  } catch {
+    notice("保存失败，请重试");
+  } finally {
+    busy = false;
+  }
+};
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    if (!lightbox.hidden) closeImage();
+    else if (!el("reveal").hidden) menu(false);
+    else closeSearch();
+    return;
+  }
+  if (!e.metaKey && !e.ctrlKey) return;
+  const key = e.key.toLowerCase();
+  const commands: Record<string, string> = {
+    f: "find",
+    "=": "plus",
+    "+": "plus",
+    "-": "minus",
+    "0": "reset",
+    "[": "back",
+    "]": "forward",
+  };
+  if (typeof commands[key] === "string") {
+    e.preventDefault();
+    button(commands[key]).click();
+  }
+});
+
+async function boot() {
   try {
     await invoke("spike_mode");
   } catch {
+    let reason = "signal";
     try {
-      await productionPreview();
+      const delivery = await invoke<Delivery | null>("preview_ready");
+      if (!delivery?.fileId || delivery.error) {
+        status(delivery?.error ?? "没有文件");
+        reason = "error";
+      } else {
+        if (delivery.assetUrl) new Image().src = delivery.assetUrl;
+        await showFile(delivery.fileId, delivery.prompt);
+      }
     } catch {
-      setStatus("预览失败");
-      await invoke("preview_show", { reason: "error" }).catch(() => undefined);
+      status("无法读取或解析此文档");
+      reason = "error";
     }
+    // Hidden WKWebViews do not fire requestAnimationFrame until after show.
+    window.setTimeout(() => void invoke("preview_show", { reason }), 0);
     return;
   }
-  try {
-    await main();
-  } catch {
-    setStatus("预览失败");
-    await show("error");
-  }
-})();
+  await (await import("./spike")).spike();
+}
+void boot();

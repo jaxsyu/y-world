@@ -4,33 +4,80 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Yworld</title>
-    <style>
-      body {
-        margin: 0;
-        font: 16px/1.5 -apple-system, "PingFang SC", sans-serif;
-        background: #f4f1ea;
-        color: #27251f;
-      }
-      @media (prefers-color-scheme: dark) {
-        body {
-          background: #1c1b19;
-          color: #eceae6;
-        }
-      }
-      main {
-        padding: 32px;
-      }
-      button {
-        margin-top: 16px;
-        font: inherit;
-      }
-    </style>
   </head>
   <body>
-    <main>
-      <p id="status">正在打开</p>
-      <button id="edit" type="button" hidden>用 Yworld 编辑器打开</button>
-    </main>
+    <header>
+      <button
+        id="outline-toggle"
+        aria-controls="outline"
+        aria-expanded="true"
+        title="显示或隐藏大纲"
+      >
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <rect x="2" y="3" width="16" height="14" rx="2" />
+          <path d="M8 3v14M4 7h2m-2 3h2" /></svg
+        >大纲
+      </button>
+      <button id="back" title="后退" aria-label="后退" disabled>‹</button>
+      <button id="forward" title="前进" aria-label="前进" disabled>›</button>
+      <strong id="name">Yworld</strong>
+      <button id="find" title="查找 (⌘F)" aria-label="查找">
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <circle cx="8" cy="8" r="5.5" />
+          <path d="m12 12 5 5" />
+        </svg>
+      </button>
+      <div class="zoom">
+        <button id="minus" aria-label="缩小">−</button
+        ><button id="reset" title="恢复原始大小">100%</button
+        ><button id="plus" aria-label="放大">+</button>
+      </div>
+      <div class="actions">
+        <button id="edit" disabled>在 Yworld 中编辑</button>
+        <button id="more" aria-expanded="false" aria-label="更多操作" disabled>
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="m5 8 5 5 5-5" />
+          </svg>
+        </button>
+        <button id="reveal" hidden>在访达中显示</button>
+      </div>
+    </header>
+    <section id="prompt" hidden>
+      <span id="question"></span>
+      <button data-choice="preview">预览</button>
+      <button data-choice="edit">直接编辑</button>
+      <button data-choice="later">稍后再说</button>
+      <button data-choice="later" aria-label="关闭">×</button>
+    </section>
+    <section id="search" hidden>
+      <input
+        type="search"
+        id="query"
+        placeholder="在文档中查找"
+        aria-label="在文档中查找"
+      />
+      <output id="count"></output>
+      <button id="previous" aria-label="上一处">↑</button>
+      <button id="next" aria-label="下一处">↓</button>
+      <button id="close-search" aria-label="关闭查找">×</button>
+    </section>
+    <div id="workspace">
+      <nav id="outline" aria-label="文档大纲"></nav>
+      <main tabindex="-1">
+        <div id="page">
+          <p id="status" role="status">正在打开…</p>
+          <details id="front" hidden>
+            <summary>Front Matter</summary>
+            <pre></pre>
+          </details>
+          <article></article>
+        </div>
+      </main>
+    </div>
+    <div id="notice" role="status" hidden></div>
+    <div id="lightbox" role="dialog" aria-label="图片预览" hidden>
+      <button aria-label="关闭图片">×</button><img alt="" />
+    </div>
     <script type="module" src="/src/preview/main.ts"></script>
   </body>
 </html>

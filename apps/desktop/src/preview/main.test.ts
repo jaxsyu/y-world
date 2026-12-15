@@ -1,0 +1,83 @@
+// @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+
+it("boots via the preview handshake, searches across markup and clears on navigation", async () => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (k: string) => storage.get(k),
+    setItem: (k: string, v: string) => storage.set(k, v),
+  });
+  const html = readFileSync("preview.html", "utf8");
+  document.body.innerHTML = html.split("<body>")[1].split("<script")[0];
+  const calls = vi.mocked(invoke);
+  calls.mockImplementation(async (name, args) => {
+    switch (name) {
+      case "spike_mode":
+        throw new Error("production");
+      case "preview_ready":
+        return { fileId: "one", prompt: true };
+      case "get_file_meta":
+        return {
+          format:
+            (args as { fileId: string }).fileId === "one" ? "markdown" : "pdf",
+          displayName: "doc",
+        };
+      case "preview_prompt":
+        return true;
+      case "read_file_bytes":
+        return Array.from(readFileSync("../../fixtures/preview.md"));
+      case "preview_navigate":
+        return {
+          fileId: "two",
+          canBack: true,
+          canForward: false,
+          fragment: "",
+          focused: false,
+        };
+      default:
+        return undefined;
+    }
+  });
+  await import("./main");
+  await vi.waitFor(() =>
+    expect(calls).toHaveBeenCalledWith("preview_show", { reason: "signal" }),
+  );
+  expect(calls).not.toHaveBeenCalledWith("preview_navigate", expect.anything());
+  const get = (id: string) => document.getElementById(id)!;
+  expect(get("prompt").hidden).toBe(false);
+  expect((get("front") as HTMLDetailsElement).open).toBe(false);
+  document.querySelector<HTMLButtonElement>('[data-choice="later"]')!.click();
+  await vi.waitFor(() => expect(get("prompt").hidden).toBe(true));
+  expect(calls).toHaveBeenCalledWith("preview_prompt", {
+    fileId: "one",
+    choice: "later",
+  });
+  document.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "f", metaKey: true }),
+  );
+  const input = get("query") as HTMLInputElement;
+  input.value = "跨元素文字";
+  input.dispatchEvent(new Event("input"));
+  expect(get("count").textContent).toBe("1 / 2");
+  get("next").click();
+  expect(get("count").textContent).toBe("2 / 2");
+  const old = document.querySelector("article p")!;
+  expect(old.querySelectorAll("mark").length).toBe(4);
+  get("plus").click();
+  expect(localStorage.getItem("yw-preview-zoom")).toBe("110");
+  get("reset").click();
+  get("edit").click();
+  expect(calls).toHaveBeenCalledWith("open_in_editor", { fileId: "one" });
+  (get("forward") as HTMLButtonElement).disabled = false;
+  get("forward").click();
+  await vi.waitFor(() => expect(get("status").textContent).toContain("PDF"));
+  expect(old.querySelector("mark")).toBeNull();
+  expect(get("search").hidden).toBe(true);
+  expect(get("edit").textContent).toBe("进入批注");
+  expect(get("outline").hidden).toBe(true);
+  vi.unstubAllGlobals();
+});

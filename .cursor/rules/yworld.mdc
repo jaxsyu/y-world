@@ -28,3 +28,5 @@ Workflow, risk tiers, stop conditions, and report format: see `workflow.mdc`.
 - No document bodies, API keys, or full local paths in logs.
 - Tests use `fixtures/` and temp dirs only; never real user documents.
 - Asset protocol file grants are application-wide. Allowing a file for one window lets other windows read that asset URL. Do not use `allow_file` to isolate a preview window.
+- Keep preview Markdown parsing and outline rules independent of UI libraries. Convert rejected HTML to visible source before remark-rehype. See docs/PREVIEW_PARSE_DIFF.md.
+- Run the preview entry graph and size check with the Vite build. Keep navigation history in Rust and revoke window image tokens on document changes. Prompt decisions are limited to the current system-open session.

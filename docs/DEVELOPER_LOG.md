@@ -4,6 +4,28 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ---
 
+## 2026-12-15 — 预览阶段 1B：Markdown 阅读、链接与打开偏好
+
+风险档为高，分支 `feature/preview-mode`。沿用 1A 窗口、文件服务、拖放、显示定时器、交接和 ywasset 协议。未改保存、原子写、指纹、冲突判定、恢复或既有命令和插件的授权。未安装或替换 `/Applications/Yworld.app`。
+
+- 已确认编辑器样本的 3 个空图片均为 ProseMirror-separator，正文只有 2 张。抽取空格图片和 HTML 合并转换，复用 Front Matter 与 HTML 白名单。用户确认两端一起修正 HTML 等块内标题误计，保留 ATX 标题原文与源码行首。原有 75 项测试和新增大纲回归在抽取后通过。
+- 六个已批准的包原版本提升到 dependencies，未引入 slug 依赖。独立 TS 入口实现消毒前保留源码、标题和脚注、折叠卡片、侧栏、查找、缩放、主题、图片放大和源码复制。解析快照与边界见 [PREVIEW_PARSE_DIFF](./PREVIEW_PARSE_DIFF.md)。
+- 新增预览专用 `preview_navigate`、`preview_external`、`preview_image`、`preview_prompt`，主窗口专用 `get_open_preferences`。预览不获通用路径或偏好写命令。历史只存于 Rust，先校验输入，再复查解引用后的文件类型。换文档或关窗时撤销图片令牌并释放旧只读会话。编辑器收到重复聚焦事件时选中已有标签。首次系统打开按 Markdown 和 PDF 分别领取询问条，写入失败保留旧偏好。设置写入沿用 `set_open_preference`。
+- 未接入 PDF 渲染、图表、数学排版、代码高亮、实时刷新、外部应用选择或多标签。图片仅对支持的栅格格式发放本地授权，单张上限 32 MiB。HTML 音视频不授权本地路径。
+
+**检查与证据**
+
+- Node 26.14.0，pnpm 12.26.0，macOS 15.8.4 arm64。沙箱内 pnpm 曾切换依赖缓存导致自动安装失败，已用 `pnpm install --frozen-lockfile --offline` 从原本机缓存恢复，624 个包复用、下载 0。开发目录的 `tsc --noEmit`、`eslint .`、`vitest run` 通过。24 个测试文件共 86 项，含 3 个产品快照。ESLint 有原有的 markdown-engine React Fast Refresh 警告。happy-dom 的既有 iframe 外网样本 DNS 失败与 KaTeX quirks 提示未造成断言失败，未据此认定实际网络加载可用。
+- `cargo test --offline` 的 43 项通过，含导航分支、符号链接改扩展名、外链协议、跨会话拒绝、两类询问与持久化失败测试。`cargo clippy --all-targets --offline -- -D warnings` 首次指出旧图片单测的 7 处多余借用，修正测试调用后通过。
+- Apple M1、macOS 15.8.4，Vite 8.4.1 production 静态构建，调试 app 中嵌入同一前端，n=1，冷/热启动不适用。构建输出 `preview_entry_files=3`、`preview_entry_bytes=209806`、`preview_entry_gzip=66656`、`preview_entry_isolated=yes`。上限 220,000 和 70,000 字节，分别余 10,194 和 3,344 字节，容纳小修复、共享块与压缩变化。动态 spike 2,099 / 1,090，CSS 6,173 / 2,285 字节，均分列。Vite 仍提示主应用大块和配置的 __dirname。
+- 在 apps/desktop 运行 `CARGO_TARGET_DIR=/tmp/yworld-1b-cargo CARGO_NET_OFFLINE=true pnpm exec tauri build --debug --bundles app --config '{"identifier":"app.yworld.preview1b"}'` 成功。临时包 `/tmp/yworld-1b-cargo/debug/bundle/macos/Yworld.app`，已核对 Info.plist 和 arm64 可执行文件。样本复制至 `/tmp/yworld-1b-check`。原有 `fixtures/sample.md` 的用户修改保留。
+
+**待验收**
+
+[项目开发说明中的 8 步清单](./Yworld_项目开发说明.md#1b-macos-手工验收) 由用户执行，尚无真实窗口结果。Windows、macOS 12 和 release 未测。
+
+---
+
 ## 2026-12-15 — 预览窗口关掉后再打开同一文件
 
 风险档：中。分支 `feature/preview-mode`。没有改保存、指纹或冲突判定。
