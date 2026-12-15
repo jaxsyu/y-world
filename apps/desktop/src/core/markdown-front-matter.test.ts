@@ -59,3 +59,29 @@ describe("markdownOutlineFromBody", () => {
     expect(outline).toEqual([]);
   });
 });
+it("counts source ATX only and preserves indentation offsets and raw labels", () => {
+  const body = [
+    "# A",
+    "",
+    "<div>",
+    "# HTML",
+    "<h2>Hidden</h2>",
+    "</div>",
+    "",
+    "Setext",
+    "===",
+    "",
+    "> # Nested",
+    "",
+    "[^n]: # Footnote",
+    "",
+    "    ## more",
+    "",
+    "  ## **B** ###",
+  ].join("\r\n");
+  expect(markdownOutlineFromBody(body)).toEqual([
+    { title: "A", level: 1, target: "0" },
+    { title: "**B** ###", level: 2, target: "1" },
+  ]);
+  expect(markdownHeadingOffset(body, 1)).toBe(body.indexOf("  ## **B**"));
+});

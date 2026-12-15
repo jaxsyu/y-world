@@ -39,7 +39,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Locale } from "@/app/i18n";
 import { t } from "@/app/i18n";
 import type { OpenedFile, OutlineItem } from "@/core/document-engine";
-import { markdownHeadingOffset } from "@/core/markdown-front-matter";
+import { markdownHeadingOffset, scanMarkdownHeadings } from "@/core/markdown-outline";
 import { perfMark } from "@/perf";
 import { footnoteTooltipPlugin } from "@/features/markdown/footnote-tooltip";
 import { htmlInlinePlugin } from "@/features/markdown/html-inline-decorations";
@@ -108,7 +108,7 @@ export function markdownOutlineHeading(
   index: number,
 ): Element | undefined {
   return [...root.querySelectorAll("h1, h2, h3, h4, h5, h6")].filter(
-    (node) => node.closest(".yw-html") == null,
+    (node) => node.closest('.yw-html, [data-type="footnote_definition"]') == null,
   )[index];
 }
 
@@ -293,13 +293,14 @@ export function MarkdownSpike({
         }
         return;
       }
-      const heading = hostRef.current
-        ? markdownOutlineHeading(hostRef.current, index)
+      const domIndex = scanMarkdownHeadings(initialBody)[index]?.domIndex;
+      const heading = hostRef.current && domIndex != null
+        ? markdownOutlineHeading(hostRef.current, domIndex)
         : undefined;
       heading?.scrollIntoView({ block: "start" });
     });
     return () => onRegisterOutlineNavigator(null);
-  }, [onRegisterOutlineNavigator]);
+  }, [initialBody, onRegisterOutlineNavigator]);
 
   useEffect(() => {
     if (mode !== "wysiwyg" || !hostRef.current) {

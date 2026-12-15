@@ -247,9 +247,27 @@ importers:
       react-router-dom:
         specifier: ^7.6.0
         version: 7.18.7(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      rehype-sanitize:
+        specifier: 6.0.0
+        version: 6.0.0
+      rehype-stringify:
+        specifier: 10.0.1
+        version: 10.0.1
+      remark-gfm:
+        specifier: 4.0.1
+        version: 4.0.1(supports-color@7.2.0)
+      remark-parse:
+        specifier: 11.0.0
+        version: 11.0.0(supports-color@7.2.0)
+      remark-rehype:
+        specifier: 11.1.2
+        version: 11.1.2
       superdoc:
         specifier: ^2.38.0
         version: 2.38.0(@hocuspocus/provider@2.15.3(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33))(react@19.3.1)(typescript@6.0.3)(yjs@13.6.33)
+      unified:
+        specifier: 11.0.5
+        version: 11.0.5
       zustand:
         specifier: ^5.0.5
         version: 5.1.0(@types/react@19.3.3)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
@@ -293,30 +311,12 @@ importers:
       prettier:
         specifier: ^3.5.3
         version: 3.10.2
-      rehype-sanitize:
-        specifier: 6.0.0
-        version: 6.0.0
-      rehype-stringify:
-        specifier: 10.0.1
-        version: 10.0.1
-      remark-gfm:
-        specifier: 4.0.1
-        version: 4.0.1(supports-color@7.2.0)
-      remark-parse:
-        specifier: 11.0.0
-        version: 11.0.0(supports-color@7.2.0)
-      remark-rehype:
-        specifier: 11.1.2
-        version: 11.1.2
       typescript:
         specifier: ~6.0.3
         version: 6.0.3
       typescript-eslint:
         specifier: ^8.34.0
         version: 8.74.0(eslint@9.39.4(supports-color@7.2.0))(supports-color@7.2.0)(typescript@6.0.3)
-      unified:
-        specifier: 11.0.5
-        version: 11.0.5
       vite:
         specifier: ^8.0.16
         version: 8.4.1(@types/node@22.20.7)

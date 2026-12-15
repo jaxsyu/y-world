@@ -126,6 +126,11 @@ async function mountEditor(): Promise<Structure> {
     .create();
   editors.push(editor);
   const root = editor.action((ctx) => ctx.get(editorViewCtx).dom);
+  const placeholders = root.querySelectorAll("img:not([src])");
+  expect(placeholders.length).toBeGreaterThan(0);
+  for (const img of placeholders) {
+    expect(img.matches('img.ProseMirror-separator[alt=""]')).toBe(true);
+  }
   return structureOf(root);
 }
 

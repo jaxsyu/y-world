@@ -1,0 +1,136 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`renders markdown-html-mermaid.md 1`] = `
+{
+  "frontMatter": null,
+  "html": "<p>这是 <span style="color: #2563eb">蓝色 span</span>、<mark>高亮</mark> 和 <kbd>Cmd</kbd>。</p>
+<div><div style="border: 1px solid #9ca3af; padding: 8px">
+  <p>容器</p>
+</div></div>
+<p><span><video controls="" data-source="./assets/sample-video.mp4"></video></span></p>
+<p><span><audio controls="" data-source="./assets/sample-audio.wav">当前环境不支持 audio 标签。</audio></span></p>
+<div><table>
+  <thead>
+    <tr><th>列 A</th><th>列 B</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>内容 A1</td><td>内容 B1</td></tr>
+  </tbody>
+</table></div>
+<p><a href="https://example.com" title="Yworld test link">Yworld</a></p>
+<p>脚注。<sup><a href="#user-content-fn-note" id="user-content-fnref-note" data-footnote-ref="" aria-describedby="footnote-label" title="这是脚注内容。">1</a></sup></p>
+<pre><button type="button">复制</button><code class="language-mermaid">flowchart TD
+    A--&gt;B
+</code></pre>
+<section data-footnotes="" class="footnotes"><h2 class="sr-only" id="footnote-label">脚注</h2>
+<ol>
+<li id="user-content-fn-note">
+<p>这是脚注内容。 <a href="#user-content-fnref-note" data-footnote-backref="" aria-label="返回正文" class="data-footnote-backref">↩</a></p>
+</li>
+</ol>
+</section>",
+  "outline": [],
+}
+`;
+
+exports[`renders preview.md 1`] = `
+{
+  "frontMatter": "title: Yworld 预览验收
+tags: [阅读, Markdown]",
+  "html": "<h1 id="yw-h-阅读测试">阅读测试</h1>
+<p>在这里查找跨<strong>元素</strong>文字。再次查找跨元素文字。脚注<sup><a href="#user-content-fn-%E6%B3%A8" id="user-content-fnref-%E6%B3%A8" data-footnote-ref="" aria-describedby="footnote-label" title="这是脚注正文。
+脚注标题">1</a></sup>，重复引用<sup><a href="#user-content-fn-%E6%B3%A8" id="user-content-fnref-%E6%B3%A8-2" data-footnote-ref="" aria-describedby="footnote-label" title="这是脚注正文。
+脚注标题">1</a></sup>。</p>
+<p><a href="#%E6%9C%AB%E5%B0%BE">跳到末尾</a> · <a href="https://example.com">网页</a> · <a href="http://example.com">HTTP</a> · <a href="mailto:reader@example.com">邮件</a></p>
+<p><a href="./sample-gfm.md#GFM-%E6%A0%B7%E6%9C%AC">Markdown</a> · <a href="./preview-next.markdown">长扩展名</a> · <a href="./sample.pdf">PDF</a></p>
+<p><a href="./test.sh">脚本</a> · <a href="./demo.exe">程序</a> · <a href="Demo.app">应用</a> · <a>文件协议</a> · <a>绝对路径</a> · <a>危险链接</a></p>
+<p><img alt="中文路径" data-source="./%E9%A2%84%E8%A7%88%20%E5%9B%BE%E7%89%87.png">
+<img alt="缺失图片" data-source="./missing.png"></p>
+<div><div><h3 data-html-heading="">HTML 标题</h3><p>白名单片段</p></div></div>
+<p><span style="color: red">红色 <strong>文字</strong></span> 与 <kbd>⌘F</kbd></p>
+<div data-html-source="">&lt;script&gt;alert(1)&lt;/script&gt;</div>
+<div data-html-source="">&lt;img src="./bad.png" onerror="alert(2)"&gt;</div>
+<h2 id="yw-h-源码">源码</h2>
+<pre><button type="button">复制</button><code class="language-mermaid">flowchart LR
+    A--&gt;B
+</code></pre>
+<pre><button type="button">复制</button><code class="language-math">$$
+E = mc^2
+$$
+</code></pre>
+<pre><button type="button">复制</button><code class="language-js"># 围栏标题
+const answer = 42
+</code></pre>
+<pre><button type="button">复制</button><code># 缩进标题
+</code></pre>
+<h2 id="yw-h-末尾">末尾</h2>
+<p><a href="#%E9%98%85%E8%AF%BB%E6%B5%8B%E8%AF%95">回到开头</a></p>
+<section data-footnotes="" class="footnotes"><h2 class="sr-only" id="footnote-label">脚注</h2>
+<ol>
+<li id="user-content-fn-%E6%B3%A8">
+<p>这是脚注正文。</p>
+<h2>脚注标题</h2>
+<a href="#user-content-fnref-%E6%B3%A8" data-footnote-backref="" aria-label="返回正文" class="data-footnote-backref">↩</a>
+
+<a href="#user-content-fnref-%E6%B3%A8-2" data-footnote-backref="" aria-label="返回正文" class="data-footnote-backref">↩<sup>2</sup></a>
+</li>
+</ol>
+</section>",
+  "outline": [
+    {
+      "id": "yw-h-阅读测试",
+      "level": 1,
+      "target": "0",
+      "title": "阅读测试",
+    },
+    {
+      "id": "yw-h-源码",
+      "level": 2,
+      "target": "1",
+      "title": "源码",
+    },
+    {
+      "id": "yw-h-末尾",
+      "level": 2,
+      "target": "2",
+      "title": "末尾",
+    },
+  ],
+}
+`;
+
+exports[`renders sample-gfm.md 1`] = `
+{
+  "frontMatter": null,
+  "html": "<h1 id="yw-h-gfm-样本">GFM 样本</h1>
+<table>
+<thead>
+<tr>
+<th>列 A</th>
+<th>列 B</th>
+<th align="left">列 C</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>表格</td>
+<td>M1</td>
+<td align="left">Hello!你好！</td>
+</tr>
+</tbody>
+</table>
+<ul class="contains-task-list">
+<li class="task-list-item"><input type="checkbox" disabled=""> 任务列表项</li>
+<li class="task-list-item"><input type="checkbox" checked="" disabled=""> 已完成任务</li>
+</ul>
+<p>行内 <strong>粗体</strong> 与 <code>code</code>。</p>",
+  "outline": [
+    {
+      "id": "yw-h-gfm-样本",
+      "level": 1,
+      "target": "0",
+      "title": "GFM 样本",
+    },
+  ],
+}
+`;
