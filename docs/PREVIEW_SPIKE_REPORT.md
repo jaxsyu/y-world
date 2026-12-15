@@ -90,6 +90,10 @@ Spike 使用叠加配置 `tauri.spike.conf.json`，主窗口 `create: false`。�
 
 系统 WebKit 版本为 18615（`18615.3.12.11.2`）。Spike 的 WKWebView 里 `CSS.highlights` 或 `Highlight` 不存在，日志为 `highlight code=api-absent`。macOS 12 未测。查找不能把这个 API 当成唯一实现。
 
+2026-12-15 同一台机器升到 macOS 15.8.4 后，用当前预览分支的调试包又跑了一次 spike。WebKit 为 605.1.15。窗口 `pa` 和 `pb` 都是 `highlight ok=1 code=webkit-605.1.15`，`CSS.highlights` 可以构造。查找设计仍用 DOM 包裹，不改成这个 API。
+
+同一次里 `allow_file` 的 asset URL 和 `ywasset` 在两个窗口都是 `fetch-failed`，没有 HTTP 状态码。13.7 上补上 `Access-Control-Allow-Origin` 之后是 asset 两边 `status-200`，`ywasset` 为 `pa` `status-200`、`pb` `status-403`。这次看不到 403。协议代码没有改。
+
 ## 对设计方案的修订
 
 - 无文件冷启动按上面的 Reopen 策略，不先选一个等待毫秒数。

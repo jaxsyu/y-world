@@ -7,6 +7,8 @@ alwaysApply: true
 
 Local-first desktop document app (macOS/Windows). **Priority:** file safety > fidelity > UX > features > AI.
 
+Workflow, risk tiers, stop conditions, and report format: see `workflow.mdc`.
+
 ## Stack
 
 - Tauri 2, React + TypeScript (strict), Vite, Zustand
@@ -20,9 +22,9 @@ Local-first desktop document app (macOS/Windows). **Priority:** file safety > fi
 
 ## Rules
 
-- Do not swap core stack or add dependencies without documenting purpose, license, and size.
+- Do not swap the core stack. Adding dependencies needs confirmation first (see `workflow.mdc`).
 - Never silently overwrite external file changes; use atomic save (temp file + replace), never delete-then-rename.
 - Do not mark unverified DOCX/PDF edit capabilities as supported.
 - No document bodies, API keys, or full local paths in logs.
-- Tests use `fixtures/` and temp dirs only.
+- Tests use `fixtures/` and temp dirs only; never real user documents.
 - Asset protocol file grants are application-wide. Allowing a file for one window lets other windows read that asset URL. Do not use `allow_file` to isolate a preview window.

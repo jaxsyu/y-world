@@ -4,6 +4,8 @@
 
 只记录这次实测。不写目标数字。Windows 未测。磁盘冷缓存未测。
 
+同一台 Apple M1。系统由 macOS 13.7.8 升到 15.8.4 之后才测出下面的数字。本文件里的毫秒和字节只与本文件内部比较，不与 [LAZY_ENGINE_CHUNKS.md](./LAZY_ENGINE_CHUNKS.md) 的绝对数字比较。那份拆包报告是升级前、macOS 13.7.8 上的结果。
+
 ## 环境
 
 - 机器：Apple M1，arm64
@@ -29,7 +31,9 @@
 
 ## 小 Markdown
 
-窗口在屏幕上。冷启动有 1 次在 45 秒内没有 `first_screen`，另有 1 次 `first_screen` 拖到 13667 ms，所以这一列的 `n` 是 4，最大值含这次拖慢。热启动也有 1 次没有 `first_screen`，完成的 4 次里没有这种拖慢。`file_read_end` 和 RSS 仍是 5 次。
+窗口当时记为留在屏幕上。冷启动有 1 次在 45 秒内没有 `first_screen`，另有 1 次 `first_screen` 拖到 13667 ms，所以这一列的 `n` 是 4，最大值含这次拖慢。热启动也有 1 次没有 `first_screen`，完成的 4 次里没有这种拖慢。`file_read_end` 和 RSS 仍是 5 次。这些次数不改。
+
+2026-12-15 在 macOS 15.8.4 上又看了这个标记。`first_screen` 打在编辑器创建完成后的两次 `requestAnimationFrame` 里。窗口被放到前台、CoreGraphics 标为在屏幕上时，5 次都在约 1.5 秒内打到。窗口不在前台、`kCGWindowIsOnscreen` 为 false 时，8 秒内都有 `script_start`、`react_commit` 和 `file_read_end`，没有 `first_screen`。文件已经读完，缺的是这一对回调。System Events 没能把窗口挪到 `(-4000, -4000)`，坐标仍在屏幕范围内，但窗口不是可见的前台窗口。这次没有看到一个可见窗口里的空白页面。上面表里偶发缺失按测量问题保留，不另记为显示缺陷。
 
 同一构建在这之前还跑过一轮，冷 2/5、热 1/5 没有 `first_screen`，其中一次热启动的 `first_screen` 是 38861 ms。表里不用那一轮。
 

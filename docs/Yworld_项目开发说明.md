@@ -361,7 +361,7 @@ cargo clippy
 
 ## 10. 平台、构建与发布
 
-- macOS：最低目标 macOS 12，Apple Silicon；实际依赖兼容性必须验证。
+- macOS：已验证的最低版本是 macOS 15.x（这台 Apple Silicon 上为 15.8.4）。macOS 12 未验证，不作为支持版本。
 - Windows：Windows 11 x64 为主支持平台；Windows 10 是否兼容单独决定。
 - macOS 发布使用 Developer ID 签名和公证。
 - Windows 发布评估代码签名和 SmartScreen 体验。
