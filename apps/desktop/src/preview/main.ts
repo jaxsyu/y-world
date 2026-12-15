@@ -283,7 +283,12 @@ async function showFile(id: string, fragment = "") {
   article.append(result.content);
   status("");
   loadMedia(signal);
-  scheduleExtensions(article, result.extensions, signal, updateContent);
+  scheduleExtensions(article, result.extensions, signal, updateContent, {
+    mermaid: async () => {
+      const { diagrams } = await import("./mermaid");
+      return diagrams(signal, dark, updateContent);
+    },
+  });
   if (fragment) jump(fragment);
 }
 
@@ -314,10 +319,9 @@ button("forward").onclick = () => void navigate("forward");
 article.onclick = async (e) => {
   const target = e.target;
   if (!(target instanceof Element)) return;
-  const copy = target.closest("pre button");
-  if (copy) {
-    const code = copies.get(copy);
-    if (code == null) return;
+  const copy = target.closest("button");
+  const code = copy && copies.get(copy);
+  if (code != null) {
     try {
       await navigator.clipboard.writeText(code);
       notice("已复制");

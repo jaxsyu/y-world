@@ -70,7 +70,11 @@ export function findMatches(root: HTMLElement, query: string) {
   while (!truncated && walker.nextNode()) {
     const node = walker.currentNode as Text;
     const parent = node.parentElement;
-    if (!node.length || parent?.closest("button,iframe,[hidden]")) continue;
+    if (
+      !node.length ||
+      parent?.closest("button,iframe,.diagram figcaption,[hidden]")
+    )
+      continue;
     const next = parent?.closest(blocks) ?? null;
     if (block !== next) flush();
     block = next;

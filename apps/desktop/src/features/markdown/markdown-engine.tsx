@@ -54,6 +54,7 @@ import { imageErrorDataUrl } from "@/features/markdown/markdown-asset-ref";
 import { looseImagePlugin } from "@/features/markdown/loose-image";
 import {
   bindMermaidChrome,
+  refreshMermaidTheme,
   renderMermaidPreview,
 } from "@/features/markdown/mermaid-preview";
 
@@ -491,6 +492,7 @@ export function MarkdownSpike({
 
   useEffect(() => {
     if (mode === "wysiwyg") {
+      if (hostRef.current) refreshMermaidTheme(hostRef.current);
       const crepe = crepeRef.current;
       if (crepe && crepeReadyRef.current) {
         applyCrepeCodeTheme(crepe, resolvedTheme);

@@ -1435,6 +1435,10 @@ button {
 }
 
 .crepe-host .yw-mermaid-viewport {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  padding: 8px;
   overflow: hidden;
   min-height: 160px;
   max-height: 480px;
@@ -1444,15 +1448,155 @@ button {
   background: var(--editor-surface);
 }
 
+.crepe-host .yw-mermaid-viewport.is-selected {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
 .crepe-host .yw-mermaid-stage {
-  transform-origin: 0 0;
-  width: max-content;
+  transform-origin: center;
+  width: 100%;
 }
 
 .crepe-host .yw-mermaid-stage svg {
   display: block;
-  max-width: none;
+  width: 100%;
+  /* Override Mermaid's inline intrinsic width. The viewBox keeps the ratio. */
+  max-width: none !important;
   height: auto;
+  max-height: 460px;
+}
+
+.crepe-host .yw-mermaid-stage svg .edgeLabel rect.background {
+  fill: var(--editor-surface) !important;
+  opacity: 1 !important;
+}
+
+.crepe-host :is(.yw-mermaid-percent, .yw-mermaid-symbol) {
+  display: none;
+}
+
+[data-theme="dark"] .crepe-host .milkdown-code-block:has(.yw-mermaid) {
+  padding: 0;
+  border: 1px solid var(--sidebar-border);
+  border-radius: 10px;
+  background: var(--editor-surface);
+  color: var(--editor-text);
+
+  & > .tools,
+  & .yw-mermaid-toolbar {
+    padding: 6px 10px;
+    gap: 3px;
+    background: var(--sidebar);
+    border-radius: 10px 10px 0 0;
+  }
+
+  & .yw-mermaid {
+    gap: 0;
+  }
+
+  & .yw-mermaid-toolbar {
+    justify-content: flex-end;
+  }
+
+  & :is(.tools, .yw-mermaid-toolbar) button {
+    margin: 0;
+    padding: 4px 9px;
+    min-width: 30px;
+    min-height: 30px;
+    border: 0;
+    border-radius: 7px;
+    opacity: 1;
+    font: 13px system-ui;
+    font-variant-numeric: tabular-nums;
+    color: var(--sidebar-text);
+    background: transparent;
+    white-space: nowrap;
+  }
+
+  & .tools .language-button {
+    text-transform: capitalize;
+    color: var(--sidebar-muted);
+  }
+
+  & .tools .copy-button {
+    order: 1;
+    border: 1px solid var(--border);
+    background: var(--bg-elevated);
+  }
+
+  & :is(.tools, .yw-mermaid-toolbar) button:hover {
+    background: var(--sidebar-hover);
+  }
+
+  & .yw-mermaid-label {
+    display: none;
+  }
+
+  & :is(.yw-mermaid-percent, .yw-mermaid-symbol) {
+    display: inline;
+  }
+
+  & [data-yw-mermaid-action="zoom-out"] {
+    order: -3;
+  }
+
+  & [data-yw-mermaid-action="zoom-reset"] {
+    order: -2;
+  }
+
+  & [data-yw-mermaid-action="zoom-in"] {
+    order: -1;
+  }
+
+  & .yw-mermaid-viewport {
+    border: 0;
+    border-radius: 0 0 10px 10px;
+    padding: 16px;
+  }
+
+  & .yw-mermaid:not(:fullscreen) .yw-mermaid-stage svg {
+    max-height: 448px;
+  }
+
+  & .yw-mermaid-viewport.is-selected {
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+
+  & .yw-mermaid-error {
+    color: var(--danger);
+    padding: 16px;
+  }
+
+  /* Join Crepe's controls and diagram controls only in diagram-only mode. */
+  &:has(> .codemirror-host.hidden):not(:has(:fullscreen)) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 0;
+    background: var(--sidebar);
+
+    & :is(.tools, .preview-panel, .preview, .yw-mermaid) {
+      display: contents;
+    }
+
+    & .tools-button-group {
+      order: 1;
+      padding: 6px 10px 6px 0;
+      margin-left: auto;
+    }
+
+    & .yw-mermaid-toolbar {
+      flex: 1 1 auto;
+      padding-inline: 0;
+    }
+
+    & :is(.yw-mermaid-viewport, .yw-mermaid-error) {
+      order: 2;
+      width: 100%;
+      min-width: 0;
+    }
+  }
 }
 
 .crepe-host .yw-mermaid-error {
@@ -1474,6 +1618,14 @@ button {
 
 .crepe-host .yw-mermaid:fullscreen .yw-mermaid-viewport {
   flex: 1;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  max-height: none;
+}
+
+.crepe-host .yw-mermaid:fullscreen .yw-mermaid-stage,
+.crepe-host .yw-mermaid:fullscreen .yw-mermaid-stage svg {
+  height: 100%;
   max-height: none;
 }
 

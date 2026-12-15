@@ -92,7 +92,11 @@ it("boots via the preview handshake, searches across markup and clears on naviga
     diagram.textContent = "changed by a renderer";
   });
   expect(get("count").textContent).toBe("2 / 2");
-  diagram.parentElement!.querySelector("button")!.click();
+  await vi.waitFor(() => expect(diagram.closest("figure")).toBeTruthy());
+  diagram
+    .closest("figure")!
+    .querySelector<HTMLButtonElement>("figcaption button:last-child")!
+    .click();
   expect(writeText).toHaveBeenCalledWith("flowchart LR\n    A-->B");
   writeText.mockRestore();
   const old = document.querySelector("article p")!;

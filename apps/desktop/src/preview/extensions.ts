@@ -10,11 +10,15 @@ export interface Extension {
   input: Source;
 }
 
-type Renderer = (input: Source, signal: AbortSignal) => Promise<Node>;
+type Mount = (target: HTMLElement) => void;
+export type Renderer = (
+  input: Source,
+  signal: AbortSignal,
+) => Promise<Node | Mount>;
 type Loaders = Partial<Record<Source["kind"], () => Promise<Renderer>>>;
 
-// Each document owns a signal and a loader cache. Renderers get no live
-// target: the scheduler alone publishes a result after checking ownership.
+// Each document owns a signal and a loader cache. Only a synchronous
+// mount can access the live target, after checking document ownership.
 export function scheduleExtensions(
   root: HTMLElement,
   blocks: Extension[],
@@ -34,7 +38,11 @@ export function scheduleExtensions(
         const render = await (pending[input.kind] ??= load());
         if (!valid()) return;
         const output = await render(input, signal);
-        if (valid()) update(() => target.replaceChildren(output));
+        if (valid())
+          update(() => {
+            if (typeof output === "function") output(target);
+            else target.replaceChildren(output);
+          });
       } catch {
         if (!valid()) return;
         const error = document.createElement("span");
