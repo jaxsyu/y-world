@@ -4,6 +4,44 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ---
 
+## 2026-12-15 — 保存之后不再把恢复快照写回来
+
+风险档：高。分支 `fix/snapshot-after-save`。没有改 `atomic_write`、指纹算法或 `check_conflict`。没有合并到 `main`。
+
+**原因**
+
+保存成功会删掉该文件的快照，但两条路径仍会再写一份。前端 2 秒定时器在保存后不一定被清掉。写入 IPC 若在保存完成之后才进保存锁，目录会再次出现。
+
+只比较指纹盖不住 PDF。这条定时器交给 Rust 的是打开时读入的字节，高亮保存之后它和磁盘上的批注文件不相等，指纹检查会放行。编辑代次可以盖住：请求带上代次，小于等于本会话已经退役的代次就丢掉，字节不同也丢掉。成功保存把退役代次设成这次保存的编辑代次。内容字节的 sha256 和大小与会话基线相同（`fingerprint_bytes` 对 `last_known_fingerprint`）时不建目录，并删掉该文件已有快照，同时把退役代次抬到这次请求，避免撤销之前已经发出的写入再把快照建回来。保存删快照和这次判定都在原来的保存锁里做完才放锁。
+
+**已知缺口，这次不修**
+
+产品说明把自动恢复写成文件服务的能力，不按格式豁免（「本地文件管理…自动恢复」、M1「崩溃恢复」、「恢复快照按文件会话管理」、验收「崩溃后可发现有效快照」）。目前只有 Markdown 会把当前正文写入快照。PDF 未保存的批注不会进快照，定时器写的是打开时的原文。DOCX 在这条定时器里直接返回，不写快照。
+
+**命令**
+
+- `cargo test --lib`：26 项通过，含「保存完成后过期写入落地」「写入与保存并发」「字节等于基线则删除」「过期代次不删更新的快照」「保存失败保留快照」。
+- `cargo clippy --lib -- -D warnings` 通过。
+- `pnpm exec tsc --noEmit`、`pnpm exec eslint src/components/EngineHost.tsx`、`pnpm test`（71 项）通过。
+- 没有跑整仓 `cargo fmt --check`。改过的 Rust 文件按 rustfmt 处理过；仓库里另有未改文件本身就不符合 rustfmt。
+- 没有跑 `pnpm build`。调试包用 `pnpm exec tauri build --debug --bundles app`，`CARGO_TARGET_DIR=/tmp/yworld-snap-fix-cargo`。没有替换 `/Applications/Yworld.app`。
+
+**手工（Apple M1，macOS 15.8.4，上述调试包，独立 HOME，夹具副本）**
+
+只数快照目录，没有读快照内容。真实用户的 Application Support 没有写入。
+
+- Markdown：改完约 3 秒有 1 个目录；保存后状态为已保存，再等约 3 秒是 0 个。退出再打开，没有 “Unsaved snapshots found”。
+- Markdown：不保存，约 3 秒后有 1 个目录，`kill -9` 后再启动，对话框出现，条目是 `sample.md`。
+- 撤销回基线后强杀：没有做完。撤销快捷键没有把刚打进去的字去掉，文档仍是未保存。这条由 Rust 测试覆盖。
+- PDF：打开副本后是已保存，目录是 0。没有做高亮。页面文字不在辅助功能树里，屏幕录制不可用。对未修改的文件点了增量保存，副本仍是 593 字节，约 3 秒后目录仍是 0。高亮保存这条原缺陷的界面复现没有重跑。
+- DOCX：打开 `docx-plain.docx` 副本。键入没有把状态变成未保存，约 3 秒后目录是 0。不能据此说「已变脏的 DOCX 也不会写快照」；代码里这条定时器仍然直接返回。
+
+**未验证**
+
+Windows 未测。PDF 高亮后增量保存的界面路径未测。撤销回基线的界面路径未测。
+
+---
+
 ## 2026-12-15 — 首屏不再下载 PDF / DOCX 引擎
 
 **文档：** [LAZY_ENGINE_CHUNKS.md](./LAZY_ENGINE_CHUNKS.md)。

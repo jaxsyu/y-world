@@ -122,6 +122,9 @@ export function EngineHost({
   const dirtyRef = useRef(false);
   const readMarkdownRef = useRef<(() => string | null) | null>(null);
   const editGenerations = useAppStore((s) => s.editGenerations);
+  const tabDirty = useAppStore((s) =>
+    s.tabs.some((tab) => tab.fileId === file.fileId && tab.dirty),
+  );
   const setEditGeneration = useAppStore((s) => s.setEditGeneration);
   const setTabDirty = useAppStore((s) => s.setTabDirty);
   const setTabStatus = useAppStore((s) => s.setTabStatus);
@@ -209,23 +212,24 @@ export function EngineHost({
   }, [bytes, encodingError, file.format, isActive, markdownBody]);
 
   useEffect(() => {
-    if (!dirtyRef.current || !bytes) {
+    if (!tabDirty || !bytes) {
       return;
     }
     const timer = window.setTimeout(() => {
-      void (async () => {
-        const gen = editGenerations[file.fileId] ?? 0;
-        let snapshotBytes = bytes;
-        if (file.format === "markdown") {
-          const serialized = joinFrontMatter(frontMatter, markdownBody);
-          snapshotBytes = encodeMarkdownUtf8(serialized);
-        }
-        // DOCX: do not call export() in background — v2 save bridge can dispose the host.
-        if (file.format === "docx") {
-          return;
-        }
-        await writeRecoverySnapshot(file.fileId, snapshotBytes, gen);
-      })();
+      if (!dirtyRef.current) {
+        return;
+      }
+      const gen = editGenerations[file.fileId] ?? 0;
+      let snapshotBytes = bytes;
+      if (file.format === "markdown") {
+        const serialized = joinFrontMatter(frontMatter, markdownBody);
+        snapshotBytes = encodeMarkdownUtf8(serialized);
+      }
+      // DOCX: do not call export() in background — v2 save bridge can dispose the host.
+      if (file.format === "docx") {
+        return;
+      }
+      void writeRecoverySnapshot(file.fileId, snapshotBytes, gen);
     }, 2000);
     return () => window.clearTimeout(timer);
   }, [
@@ -235,17 +239,19 @@ export function EngineHost({
     file.format,
     frontMatter,
     markdownBody,
+    tabDirty,
   ]);
 
   const persistMarkdown = (
     body: string,
     origins?: readonly (string | undefined)[],
   ) => {
+    const wasDirty = dirtyRef.current;
     const next = applyMarkdownUpdate(
       {
         baseline: baselineSerialized.current ?? "",
         markdown: joinFrontMatter(frontMatter, markdownBody),
-        dirty: dirtyRef.current,
+        dirty: wasDirty,
       },
       joinFrontMatter(frontMatter, body),
       origins,
@@ -262,6 +268,13 @@ export function EngineHost({
       void notifyEdit(file.fileId).then((gen) => {
         setEditGeneration(file.fileId, gen);
       });
+    } else if (wasDirty) {
+      const gen = useAppStore.getState().editGenerations[file.fileId] ?? 0;
+      void writeRecoverySnapshot(
+        file.fileId,
+        encodeMarkdownUtf8(joinFrontMatter(frontMatter, body)),
+        gen,
+      );
     }
   };
 
