@@ -4,6 +4,18 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ---
 
+## 2026-12-15 — 首屏不再下载 PDF / DOCX 引擎
+
+**文档：** [LAZY_ENGINE_CHUNKS.md](./LAZY_ENGINE_CHUNKS.md)。
+
+Rolldown 把 `manualChunks` 收成一组，并默认递归收依赖。React、Vue 被折进 EmbedPDF / SuperDoc 块，入口因此静态加载这两块引擎。关掉递归之后，两边共用的 Vue、Yjs、Konva、bidi-js 又落在动态块里，引擎块在这些模块初始化前就执行，DOCX 页是空的。共享包各自成组之后，夹具 PDF / DOCX 能画出正文。SuperDoc CSS 跟着 DOCX 动态块，不在 `index.html`。
+
+`main` 没有性能埋点。没有 cherry-pick 预览分支，只手抄了打点和测量脚本。块图在 `main` 和 `feature/preview-mode` 上都有这条边。`pnpm --filter @yworld/desktop check:chunks` 只做本地命令，没接 CI。Markdown 仍是静态加载。
+
+**验证：** Apple M1，macOS 13.7.8。带埋点的 release 包首屏合计从 9,111,164 字节降到 2,257,442。`fixtures/sample.md` 的 `first_screen` 冷启动中位数从 1393 ms 降到 952 ms。连续两次 Vite 构建的块图一致。`pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build`、`cargo test`、`cargo clippy -- -D warnings` 通过。搜索、批注、保存、标签切换和 Windows 没有测。
+
+---
+
 ## 2026-12-13 — 编辑器主题、关闭确认、大纲与恢复快照
 
 **文档：** [Yworld_项目开发说明.md](./Yworld_项目开发说明.md)「Markdown」「备份与恢复」；根目录 [会话延续.md](../会话延续.md)。
