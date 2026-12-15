@@ -178,7 +178,27 @@ function status(text: string) {
   el("status").hidden = !text;
   el("status").textContent = text;
 }
-async function showFile(id: string, prompt = false, fragment = "") {
+// Claiming the first-open prompt persists "asked". Wait for the visible
+// WebView, and ignore a stale result if the reader has since navigated.
+async function askOnFirstFrame(id: string) {
+  if (id !== fileId) return;
+  if (document.hidden) {
+    document.addEventListener(
+      "visibilitychange",
+      () => void askOnFirstFrame(id),
+      { once: true },
+    );
+    return;
+  }
+  try {
+    const claimed = await invoke<boolean>("preview_prompt", { fileId: id });
+    if (claimed && id === fileId) el("prompt").hidden = false;
+  } catch {
+    if (id === fileId) notice("无法读取打开偏好");
+  }
+}
+
+async function showFile(id: string, fragment = "") {
   closeSearch();
   closeImage();
   mediaObserver?.disconnect();
@@ -202,17 +222,8 @@ async function showFile(id: string, prompt = false, fragment = "") {
   button("edit").textContent = pdf ? "进入批注" : "在 Yworld 中编辑";
   button("edit").disabled = button("more").disabled = false;
   button("find").disabled = meta.format !== "markdown";
-  if (
-    prompt &&
-    (await invoke<boolean>("preview_prompt", { fileId }).catch(() => {
-      notice("无法读取打开偏好");
-      return false;
-    }))
-  ) {
-    el("question").textContent =
-      "以后从系统打开 " + (pdf ? "PDF" : "Markdown") + " 文件时";
-    el("prompt").hidden = false;
-  }
+  el("question").textContent =
+    "以后从系统打开 " + (pdf ? "PDF" : "Markdown") + " 文件时";
   if (pdf) {
     status("PDF 预览尚未开放，可点击「进入批注」阅读。");
     return;
@@ -262,7 +273,7 @@ async function navigate(action: "follow" | "back" | "forward", href?: string) {
     if (next.focused) return;
     button("back").disabled = !next.canBack;
     button("forward").disabled = !next.canForward;
-    await showFile(next.fileId, false, next.fragment).catch(() =>
+    await showFile(next.fileId, next.fragment).catch(() =>
       status("无法读取或解析此文档"),
     );
   } catch {
@@ -394,6 +405,7 @@ async function boot() {
     await invoke("spike_mode");
   } catch {
     let reason = "signal";
+    let promptId: string | undefined;
     try {
       const delivery = await invoke<Delivery | null>("preview_ready");
       if (!delivery?.fileId || delivery.error) {
@@ -401,14 +413,19 @@ async function boot() {
         reason = "error";
       } else {
         if (delivery.assetUrl) new Image().src = delivery.assetUrl;
-        await showFile(delivery.fileId, delivery.prompt);
+        await showFile(delivery.fileId);
+        if (delivery.prompt) promptId = delivery.fileId;
       }
     } catch {
       status("无法读取或解析此文档");
       reason = "error";
     }
     // Hidden WKWebViews do not fire requestAnimationFrame until after show.
-    window.setTimeout(() => void invoke("preview_show", { reason }), 0);
+    window.setTimeout(async () => {
+      await invoke("preview_show", { reason });
+      const id = promptId;
+      if (id) window.requestAnimationFrame(() => void askOnFirstFrame(id));
+    }, 0);
     return;
   }
   await (await import("./spike")).spike();

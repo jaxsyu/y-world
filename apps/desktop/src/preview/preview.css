@@ -141,12 +141,23 @@ body > section {
   background: var(--bg-elevated);
 }
 #prompt {
+  background: var(--sidebar-chip);
+  border-bottom-color: var(--accent);
+  padding-block: 10px;
   justify-content: center;
   gap: 8px;
   font-size: 13px;
 }
 #prompt button:not(:last-child) {
-  background: var(--sidebar-chip);
+  background: var(--bg-elevated);
+  border: 1px solid var(--sidebar-border);
+}
+#prompt button[data-choice="preview"] {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+#prompt button:hover {
+  filter: brightness(0.94);
 }
 #query {
   background: var(--bg);

@@ -4,6 +4,18 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ---
 
+## 2026-12-16 — 阶段 1B 的 macOS 人工验收通过
+
+用户确认 8 项手工验收全部通过。首轮通过第 2、3、5、6、8 项，第 1、4、7 项使用独立调试包 `Yworld 1B Retest.app` 复测通过。
+
+- 第 1 项。首次从系统打开 Markdown 时显示询问条，选择「稍后再说」后再次打开不再询问。
+- 第 4 项。切换 macOS 系统深浅外观后，预览窗口随之切换。
+- 第 7 项。链接指向主窗口已打开的同一文件时，能重复聚焦已有标签，原预览保留在链接所在页面。
+
+验收范围为 macOS 15.8.4 arm64 调试包。Windows、macOS 12 和 release 构建未测。[解析差异表](./PREVIEW_PARSE_DIFF.md) 中的待修边界仍保留。
+
+---
+
 ## 2026-12-15 — 预览阶段 1B：Markdown 阅读、链接与打开偏好
 
 风险档为高，分支 `feature/preview-mode`。沿用 1A 窗口、文件服务、拖放、显示定时器、交接和 ywasset 协议。未改保存、原子写、指纹、冲突判定、恢复或既有命令和插件的授权。未安装或替换 `/Applications/Yworld.app`。
@@ -20,9 +32,12 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 - Apple M1、macOS 15.8.4，Vite 8.4.1 production 静态构建，调试 app 中嵌入同一前端，n=1，冷/热启动不适用。构建输出 `preview_entry_files=3`、`preview_entry_bytes=209806`、`preview_entry_gzip=66656`、`preview_entry_isolated=yes`。上限 220,000 和 70,000 字节，分别余 10,194 和 3,344 字节，容纳小修复、共享块与压缩变化。动态 spike 2,099 / 1,090，CSS 6,173 / 2,285 字节，均分列。Vite 仍提示主应用大块和配置的 __dirname。
 - 在 apps/desktop 运行 `CARGO_TARGET_DIR=/tmp/yworld-1b-cargo CARGO_NET_OFFLINE=true pnpm exec tauri build --debug --bundles app --config '{"identifier":"app.yworld.preview1b"}'` 成功。临时包 `/tmp/yworld-1b-cargo/debug/bundle/macos/Yworld.app`，已核对 Info.plist 和 arm64 可执行文件。样本复制至 `/tmp/yworld-1b-check`。原有 `fixtures/sample.md` 的用户修改保留。
 
-**待验收**
+**首轮人工验收与复测包**
 
-[项目开发说明中的 8 步清单](./Yworld_项目开发说明.md#1b-macos-手工验收) 由用户执行，尚无真实窗口结果。Windows、macOS 12 和 release 未测。
+- 首轮通过第 2、3、5、6、8 项。第 4 项的复测说明已明确在 macOS 系统设置中切换外观。
+- 第 1 步未看到 Markdown 询问条。原测试包已存在偏好记录，无法据此判断首次是否可见。旧版会在隐藏阶段记录已问。现等到 `preview_show` 完成后的可见帧再领取，增强询问条对比度。已补前端时序断言。
+- 第 7 步在预览中跳转。测试包最近记录的编辑目标在项目 fixtures，临时样本的链接指向另一份同名文件。保留按规范路径匹配，补充同名不同文件的 Rust 回归和聚焦后保持当前预览的前端断言。复测样本改用唯一文件名。
+- 复测包 `Yworld 1B Retest.app` 使用独立标识 `app.yworld.preview1b.retest`，打包时确认无偏好文件。Vitest 86 项、Rust 44 项、类型检查、全目标 Clippy、入口隔离与体积检查通过。Lint 仍有 1 条原有警告。静态 JS 210,011 字节，gzip 66,732 字节。复测结果见 2026-12-16 的验收记录。
 
 ---
 

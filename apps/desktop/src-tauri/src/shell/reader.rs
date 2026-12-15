@@ -418,6 +418,34 @@ mod tests {
     }
 
     #[test]
+    fn editor_lookup_matches_the_resolved_file_not_a_same_named_copy() {
+        use crate::file_service::FileSessionStore;
+        let dir = tempfile::tempdir().unwrap();
+        let samples = dir.path().join("samples");
+        fs::create_dir(&samples).unwrap();
+        let target = samples.join("sample-gfm.md");
+        let copy = dir.path().join("sample-gfm.md");
+        fs::write(&target, b"# Sample").unwrap();
+        fs::copy(&target, &copy).unwrap();
+        let sessions = FileSessionStore::new(dir.path().join("backups"));
+        sessions.open_path(copy).unwrap();
+        let visit = History::default()
+            .target(
+                Action::Follow,
+                &samples.join("preview-next.markdown"),
+                Some("./sample-gfm.md"),
+            )
+            .unwrap();
+        assert_eq!(sessions.find_id_for_path(&visit.path), None);
+        let opened = sessions.open_path(target).unwrap();
+        assert_eq!(
+            sessions.find_id_for_path(&visit.path),
+            Some(opened.file_id.clone())
+        );
+        assert!(!sessions.is_read_only(&opened.file_id).unwrap());
+    }
+
+    #[test]
     fn reject_non_document_and_disguised_targets() {
         let dir = tempfile::tempdir().unwrap();
         let doc = dir.path().join("note.md");

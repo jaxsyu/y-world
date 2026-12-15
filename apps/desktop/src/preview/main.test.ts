@@ -6,6 +6,10 @@ import { invoke } from "@tauri-apps/api/core";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 it("boots via the preview handshake, searches across markup and clears on navigation", async () => {
+  const frames: FrameRequestCallback[] = [];
+  const raf = vi
+    .spyOn(window, "requestAnimationFrame")
+    .mockImplementation((fn) => frames.push(fn));
   const storage = new Map<string, string>();
   vi.stubGlobal("localStorage", {
     getItem: (k: string) => storage.get(k),
@@ -48,7 +52,13 @@ it("boots via the preview handshake, searches across markup and clears on naviga
   );
   expect(calls).not.toHaveBeenCalledWith("preview_navigate", expect.anything());
   const get = (id: string) => document.getElementById(id)!;
-  expect(get("prompt").hidden).toBe(false);
+  expect(get("prompt").hidden).toBe(true);
+  expect(calls).not.toHaveBeenCalledWith("preview_prompt", expect.anything());
+  expect(frames).toHaveLength(1);
+  frames[0](0);
+  raf.mockRestore();
+  await vi.waitFor(() => expect(get("prompt").hidden).toBe(false));
+  expect(get("question").textContent).toContain("Markdown");
   expect((get("front") as HTMLDetailsElement).open).toBe(false);
   document.querySelector<HTMLButtonElement>('[data-choice="later"]')!.click();
   await vi.waitFor(() => expect(get("prompt").hidden).toBe(true));
@@ -73,6 +83,17 @@ it("boots via the preview handshake, searches across markup and clears on naviga
   get("edit").click();
   expect(calls).toHaveBeenCalledWith("open_in_editor", { fileId: "one" });
   (get("forward") as HTMLButtonElement).disabled = false;
+  calls.mockResolvedValueOnce({ focused: true });
+  get("forward").click();
+  await vi.waitFor(() =>
+    expect(calls).toHaveBeenCalledWith(
+      "preview_navigate",
+      expect.objectContaining({ action: "forward" }),
+    ),
+  );
+  await Promise.resolve();
+  expect(old.isConnected).toBe(true);
+  expect(get("search").hidden).toBe(false);
   get("forward").click();
   await vi.waitFor(() => expect(get("status").textContent).toContain("PDF"));
   expect(old.querySelector("mark")).toBeNull();

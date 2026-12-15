@@ -105,7 +105,7 @@ Rust 文件服务
 
 ### 无文件冷启动
 
-在 `Ready` 时看 Rust 里的打开队列。队列里有文件，按文件类型和打开偏好路由。只需预览时不创建主窗口。队列是空的，立刻创建主窗口。进程还在、没有可见窗口时，`Reopen` 再创建主窗口。已经有主窗口时，新文件走预览路由不会把主窗口带到前面。
+在 `Ready` 时看 Rust 里的打开队列。队列里有文件，只开预览，不创建主窗口。队列是空的，立刻创建主窗口。进程还在、没有可见窗口时，`Reopen` 再创建主窗口。已经有主窗口时，再打开文件只开预览，不新建、也不把主窗口带到前面。
 
 `Opened` 可以在 `setup` 之前到达，先放进队列，不能在状态还没放好时读 `app.state()`。`open -a App 文件` 走的是这条路径，文件不在 argv 上，所以只读 argv 的 `take_pending_open_paths` 接不到。不设一段固定等待去等 `Opened`。Finder 里用 AppleScript `open using` 没有把独立探针拉起来，字面的双击没有测到。Dock 图标的字面点击没有测到；驻留之后再 `open -a` 测到了 `Reopen`。Windows 未测。
 
@@ -117,29 +117,8 @@ Rust 文件服务
 - Markdown 先经 remark-parse 和 remark-gfm。转换到 HTML 树前重建允许的片段，其他 HTML 转成可见文本。rehype-sanitize 只保留受控属性，标题和脚注使用独立 ID。布局与主应用共用 `styles/theme.css`，跟随系统浅深色。查找按块遍历文本节点，最多标记 1,000 处，跨行内节点分别包裹，关闭和换页时清理。缩放范围 60% 到 250%，保存在本地。
 - 图片进入视口附近才加载。本地图片通过 `preview_image` 复用 Rust 的 `resolve_markdown_asset`，校验归属、类型和大小后由 `ywasset` 按窗口提供。支持 PNG、JPEG、GIF、WebP、AVIF、BMP，单张最多 32 MiB。切换文件与销毁窗口时撤销授权。预览没有全局 asset 授权和 Opener 插件权限。
 - 仅在点击时把 HTTP(S) 和 mailto 交给 `preview_external`，锚点在文档内定位。相对文档链接由 `preview_navigate` 解码、检查扩展名并规范化路径，再检查实际目标。只接受 Markdown 和 PDF 普通文件。历史路径留在 Rust。已打开的编辑标签或其他预览优先聚焦。拖入预览沿用 1A 路由，不触发系统打开偏好。
-- Rust 按类型读写应用数据目录下的 `open-preferences.json`。系统首次打开时，`preview_prompt` 在同一把锁内领取询问条并记录已问，直接关窗也不会重复。预览、稍后再说和关闭保留预览模式。直接编辑立即交接。主窗口「设置 › 通用 › 打开方式」通过 `get_open_preferences` 和已有的 `set_open_preference` 读写两种类型。应用内打开不受其影响。
+- Rust 按类型读写应用数据目录下的 `open-preferences.json`。系统首次打开某类文件时，前端在 `preview_show` 完成后的首个可见帧调用 `preview_prompt`。Rust 在同一把锁内检查并记录该类型是否已询问，避免多个窗口重复显示询问条。预览、稍后再说和关闭保留预览模式。直接编辑立即交接。主窗口「设置 › 通用 › 打开方式」通过 `get_open_preferences` 和已有的 `set_open_preference` 读写两种类型。应用内打开不受其影响。
 - `pnpm build:vite` 在 Vite 构建后执行 `scripts/check-preview-entry.mjs`。以 manifest 静态 JS 图去重求和，gzip 按文件分别压缩。上限为原始 220,000 字节、gzip 70,000 字节，约 5% 余量留给小修复、分块和压缩波动。CSS 和动态块分别报告。预览不得静态引入主窗口、编辑器或 PDF 引擎。
-
-#### 1B macOS 手工验收
-
-本轮用独立标识 `app.yworld.preview1b` 的临时调试包。以下均待真实窗口验证。只用临时样本，不替换已安装的应用。先在同一个终端运行下列命令。
-
-```sh
-app=/tmp/yworld-1b-cargo/debug/bundle/macos/Yworld.app
-samples=/tmp/yworld-1b-check
-open -a "$app" "$samples/preview.md"
-```
-
-1. 首次只出现 Markdown 预览。询问条选「稍后再说」，保存提示随后消失。关闭该窗口，重跑上面的 `open` 命令，应仍是预览且不再询问。
-2. Front Matter 默认收起，展开有标题和标签。大纲可折叠，依次是「阅读测试」「源码」「末尾」。点击三项和正文首尾链接检查位置。HTML 标题可见但不进大纲。脚注悬停显示正文，点击后两个返回箭头分别回到两次引用。
-3. 中文空格路径的图标可见，点击放大，Esc 关闭。另一张显示「无法加载图片」。脚本和带事件的图片显示源码，无弹窗。Mermaid、公式、JS 和缩进代码均可见，复制到临时文本核对箭头和换行。下拉只有「在访达中显示」，点击选中当前文件。
-4. ⌘F 输入「跨元素文字」，应为 2 处。Enter、Shift+Enter 往返，Esc 清除标记。⌘+ 放大，关窗重开应保留，⌘− 缩小，⌘0 复位。切换系统深浅外观，检查文字、表格和代码对比度。
-5. 点击「网页」「HTTP」「邮件」，应走默认浏览器或邮件应用，邮件无需发送。「脚本」「程序」「应用」「文件协议」「绝对路径」「危险链接」均不启动程序。重新查找后点「Markdown」进入表格页，检查任务列表、查找清理和前进后退。「长扩展名」打开第二页。「PDF」仅显示提示与批注入口，返回首页。
-6. 将 `$samples/markdown-html-mermaid.md` 从访达拖入预览，应新建预览，再拖一次应聚焦它。关闭该窗口。回首页点「在 Yworld 中编辑」，确认主窗口出现并选中正确标签后预览关闭。
-7. 主窗口用 ⌘O 打开 `sample-gfm.md`，再切回 `preview.md` 标签。终端运行 `open -a "$app" "$samples/preview-next.markdown"`，在新预览中点「表格」，应聚焦已有的 `sample-gfm.md` 标签。切走后重复点击，仍应正确聚焦。
-8. 终端运行 `open -a "$app" "$samples/sample.pdf"`，首次 PDF 系统打开应单独询问。选「直接编辑」，确认交接到主窗口。关闭该标签重开，应直接进批注且无询问。设置 › 通用 › 打开方式中应看到 Markdown 预览、PDF 直接编辑。切换各项，关闭对应标签或窗口后再系统打开，验证分别生效。退出再启动确认不重复询问。
-
-反馈时附步骤编号和实际现象。Windows、macOS 12 及 release 包另测。
 
 ### 代码目录
 
