@@ -1,5 +1,7 @@
 //! Preview and main window lifecycle. Paths are not logged.
 
+pub mod reader;
+
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -88,7 +90,10 @@ impl WindowBook {
     }
 }
 
+#[derive(Default)]
 struct HandshakeSlot {
+    history: reader::History,
+    claimed: bool,
     file_id: Option<String>,
     error: Option<String>,
     prompt: bool,
@@ -262,6 +267,12 @@ fn dispatch_preview_drop(app: &AppHandle, path: PathBuf) {
     if !path.is_file() {
         return;
     }
+    if !matches!(
+        DocumentFormat::from_path(&path),
+        DocumentFormat::Markdown | DocumentFormat::Pdf
+    ) {
+        return;
+    }
     let (in_editor, in_preview) = session_flags(app, &path);
     match open_route::route_preview_drop(in_editor, in_preview) {
         Route::OpenPreview { prompt } => open_preview_window(app, path, prompt),
@@ -310,14 +321,7 @@ fn open_preview_window(app: &AppHandle, path: PathBuf, prompt: bool) {
             let state = shell(app);
             let mut inner = state.inner.lock().unwrap();
             inner.book.register(&label, Some(key));
-            let slot = inner.slots.entry(label.clone()).or_insert(HandshakeSlot {
-                file_id: None,
-                error: None,
-                prompt: false,
-                asset_url: None,
-                ready: false,
-                delivered: false,
-            });
+            let slot = inner.slots.entry(label.clone()).or_default();
             slot.file_id = Some(dto.file_id.clone());
             slot.error = None;
             slot.prompt = prompt;
@@ -344,14 +348,7 @@ fn open_error_window(app: &AppHandle, message: &str) {
     let state = shell(app);
     let mut inner = state.inner.lock().unwrap();
     inner.book.register(&label, None);
-    let slot = inner.slots.entry(label.clone()).or_insert(HandshakeSlot {
-        file_id: None,
-        error: None,
-        prompt: false,
-        asset_url: None,
-        ready: false,
-        delivered: false,
-    });
+    let slot = inner.slots.entry(label.clone()).or_default();
     slot.error = Some(message.to_string());
     drop(inner);
     shell_log(&format!("error_window_registered label={label}"));
@@ -540,7 +537,12 @@ pub fn forget_window(app: &AppHandle, label: &str) {
     if let Some(state) = app.try_state::<Arc<ShellState>>() {
         let mut inner = state.inner.lock().unwrap();
         inner.book.forget(label);
-        inner.slots.remove(label);
+        if let Some(id) = inner.slots.remove(label).and_then(|slot| slot.file_id) {
+            let sessions = app.state::<AppState>();
+            if matches!(sessions.sessions.is_read_only(&id), Ok(true)) {
+                let _ = sessions.sessions.close_session(&id);
+            }
+        }
         inner.visible.remove(label);
         drop(inner);
         state.assets.lock().unwrap().revoke_window(label);
@@ -551,17 +553,7 @@ pub fn forget_window(app: &AppHandle, label: &str) {
 pub fn preview_ready(app: AppHandle, window: WebviewWindow) -> Option<PreviewDelivery> {
     let state = shell(&app);
     let mut inner = state.inner.lock().unwrap();
-    let slot = inner
-        .slots
-        .entry(window.label().to_string())
-        .or_insert(HandshakeSlot {
-            file_id: None,
-            error: None,
-            prompt: false,
-            asset_url: None,
-            ready: false,
-            delivered: false,
-        });
+    let slot = inner.slots.entry(window.label().to_string()).or_default();
     slot.ready = true;
     slot.deliver()
 }
@@ -646,7 +638,8 @@ pub fn set_open_preference(
     };
     let state = shell(&app);
     let mut inner = state.inner.lock().unwrap();
-    if !inner.prefs.set(
+    let mut next = inner.prefs.clone();
+    if !next.set(
         document_format,
         open_route::TypePreference {
             mode: open_mode,
@@ -655,7 +648,21 @@ pub fn set_open_preference(
     ) {
         return Err("unsupported type".to_string());
     }
-    preferences::save(&inner.prefs_path, &inner.prefs)
+    preferences::save(&inner.prefs_path, &next)?;
+    inner.prefs = next;
+    // An explicit Settings change wins over an outstanding question.
+    let sessions = app.state::<AppState>();
+    for slot in inner.slots.values_mut().filter(|s| s.claimed) {
+        if slot
+            .file_id
+            .as_ref()
+            .and_then(|id| sessions.sessions.peek_meta(id).ok())
+            .is_some_and(|meta| meta.format == document_format)
+        {
+            slot.claimed = false;
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]

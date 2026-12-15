@@ -173,31 +173,31 @@ mod tests {
     fn remote_data_and_rejected_schemes_do_not_touch_disk() {
         let doc = Path::new("note.md");
         assert_eq!(
-            resolve_markdown_asset(&doc, "https://example.com/a.png"),
+            resolve_markdown_asset(doc, "https://example.com/a.png"),
             ResolvedMarkdownAsset::Remote("https://example.com/a.png".into())
         );
         assert_eq!(
-            resolve_markdown_asset(&doc, "  http://example.com/b.png  "),
+            resolve_markdown_asset(doc, "  http://example.com/b.png  "),
             ResolvedMarkdownAsset::Remote("http://example.com/b.png".into())
         );
         assert_eq!(
-            markdown_asset_plan(&doc, "//cdn.example/a.png"),
+            markdown_asset_plan(doc, "//cdn.example/a.png"),
             MarkdownAssetPlan::Remote("https://cdn.example/a.png".into())
         );
         assert!(matches!(
-            resolve_markdown_asset(&doc, "data:image/png;base64,aaaa"),
+            resolve_markdown_asset(doc, "data:image/png;base64,aaaa"),
             ResolvedMarkdownAsset::Data(_)
         ));
         assert_eq!(
-            resolve_markdown_asset(&doc, "javascript:alert(1)"),
+            resolve_markdown_asset(doc, "javascript:alert(1)"),
             ResolvedMarkdownAsset::Invalid
         );
         assert_eq!(
-            resolve_markdown_asset(&doc, "data:text/html,<script>"),
+            resolve_markdown_asset(doc, "data:text/html,<script>"),
             ResolvedMarkdownAsset::Invalid
         );
         assert_eq!(
-            resolve_markdown_asset(&doc, ""),
+            resolve_markdown_asset(doc, ""),
             ResolvedMarkdownAsset::Invalid
         );
     }

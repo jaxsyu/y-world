@@ -6,6 +6,10 @@
   "permissions": [
     "allow-read-file-bytes",
     "allow-get-file-meta",
+    "allow-preview-navigate",
+    "allow-preview-external",
+    "allow-preview-image",
+    "allow-preview-prompt",
     "allow-preview-ready",
     "allow-preview-show",
     "allow-preview-signal",

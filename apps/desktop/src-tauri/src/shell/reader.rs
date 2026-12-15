@@ -1,0 +1,557 @@
+//! Reader-only IPC. Window ownership and paths are always resolved in Rust.
+use super::{
+    focus_editor, focus_existing_preview, is_preview_label, path_key, shell, HandshakeSlot,
+};
+use crate::commands::AppState;
+use crate::file_service::{resolve_markdown_asset, DocumentFormat, ResolvedMarkdownAsset};
+use crate::open_route::{OpenMode, TypePreference};
+use crate::preferences;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use tauri::{AppHandle, Manager, Url, WebviewWindow};
+use tauri_plugin_opener::OpenerExt;
+
+const DENIED: &str = "not allowed";
+type Result<T> = std::result::Result<T, &'static str>;
+
+fn owns(slot: &HandshakeSlot, id: &str) -> bool {
+    slot.delivered && slot.file_id.as_deref() == Some(id)
+}
+
+fn document(window: &WebviewWindow, id: &str) -> Result<PathBuf> {
+    let app = window.app_handle();
+    if !is_preview_label(window.label())
+        || !shell(app)
+            .inner
+            .lock()
+            .unwrap()
+            .slots
+            .get(window.label())
+            .is_some_and(|slot| owns(slot, id))
+    {
+        return Err(DENIED);
+    }
+    let state = app.state::<AppState>();
+    if !matches!(state.sessions.is_read_only(id), Ok(true)) {
+        return Err(DENIED);
+    }
+    state.sessions.path_for_session(id).map_err(|_| DENIED)
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum Action {
+    Follow,
+    Back,
+    Forward,
+}
+
+#[derive(Default, Clone)]
+struct Visit {
+    path: PathBuf,
+    fragment: String,
+}
+
+#[derive(Default)]
+pub(super) struct History {
+    back: Vec<Visit>,
+    forward: Vec<Visit>,
+    fragment: String,
+}
+
+impl History {
+    fn target(&self, action: Action, current: &Path, href: Option<&str>) -> Result<Visit> {
+        let mut visit = match (action, href) {
+            (Action::Back, None) => self.back.last().cloned().ok_or(DENIED)?,
+            (Action::Forward, None) => self.forward.last().cloned().ok_or(DENIED)?,
+            (Action::Follow, Some(href)) if href.len() <= 8192 => {
+                let (raw, fragment) = href.split_once('#').unwrap_or((href, ""));
+                let raw = raw.split('?').next().ok_or(DENIED)?;
+                let path = decode_path(raw)?;
+                if path.starts_with('/')
+                    || path.contains([':', '\\'])
+                    || path.chars().any(char::is_control)
+                    || !allowed(Path::new(&path))
+                {
+                    return Err(DENIED);
+                }
+                Visit {
+                    path: current.parent().ok_or(DENIED)?.join(path),
+                    fragment: fragment.to_string(),
+                }
+            }
+            _ => return Err(DENIED),
+        };
+        visit.path = visit.path.canonicalize().map_err(|_| DENIED)?;
+        if !visit.path.is_file() || !allowed(&visit.path) {
+            return Err(DENIED);
+        }
+        Ok(visit)
+    }
+
+    fn commit(&mut self, action: Action, previous: PathBuf, fragment: String) {
+        let old = Visit {
+            path: previous,
+            fragment: std::mem::replace(&mut self.fragment, fragment),
+        };
+        match action {
+            Action::Follow => {
+                self.forward.clear();
+                self.back.push(old);
+            }
+            Action::Back => {
+                self.back.pop();
+                self.forward.push(old);
+            }
+            Action::Forward => {
+                self.forward.pop();
+                self.back.push(old);
+            }
+        }
+    }
+}
+
+fn allowed(path: &Path) -> bool {
+    matches!(
+        DocumentFormat::from_path(path),
+        DocumentFormat::Markdown | DocumentFormat::Pdf
+    )
+}
+
+fn decode_path(raw: &str) -> Result<String> {
+    let mut bytes = raw.bytes();
+    let mut out = Vec::new();
+    while let Some(ch) = bytes.next() {
+        if ch == b'%' {
+            let mut hex = || (bytes.next()? as char).to_digit(16);
+            out.push((hex().ok_or(DENIED)? * 16 + hex().ok_or(DENIED)?) as u8);
+        } else {
+            out.push(ch);
+        }
+    }
+    String::from_utf8(out).map_err(|_| DENIED)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Navigation {
+    file_id: String,
+    fragment: String,
+    can_back: bool,
+    can_forward: bool,
+    focused: bool,
+}
+
+#[tauri::command]
+pub fn preview_navigate(
+    window: WebviewWindow,
+    file_id: String,
+    action: Action,
+    href: Option<String>,
+) -> Result<Navigation> {
+    let current = document(&window, &file_id)?;
+    let app = window.app_handle();
+    let label = window.label();
+    let state = shell(app);
+    let sessions = app.state::<AppState>();
+    let mut inner = state.inner.lock().unwrap();
+    let slot = inner
+        .slots
+        .get(label)
+        .filter(|s| owns(s, &file_id))
+        .ok_or(DENIED)?;
+    let visit = slot.history.target(action, &current, href.as_deref())?;
+    let key = path_key(&visit.path);
+    let in_editor = sessions
+        .sessions
+        .find_id_for_path(&visit.path)
+        .is_some_and(|id| matches!(sessions.sessions.is_read_only(&id), Ok(false)));
+    let other = inner
+        .book
+        .preview_label(&key)
+        .is_some_and(|owner| owner != label);
+    if in_editor || other {
+        let result = Navigation {
+            file_id,
+            fragment: String::new(),
+            can_back: !slot.history.back.is_empty(),
+            can_forward: !slot.history.forward.is_empty(),
+            focused: true,
+        };
+        drop(inner);
+        if in_editor {
+            focus_editor(app, &visit.path);
+        } else {
+            focus_existing_preview(app, &visit.path);
+        }
+        return Ok(result);
+    }
+    let next = sessions
+        .sessions
+        .open_preview(visit.path)
+        .map_err(|_| DENIED)?;
+    if !matches!(sessions.sessions.is_read_only(&next.file_id), Ok(true)) {
+        return Err(DENIED);
+    }
+    let slot = inner.slots.get_mut(label).ok_or(DENIED)?;
+    slot.history.commit(action, current, visit.fragment.clone());
+    slot.file_id = Some(next.file_id.clone());
+    slot.prompt = false;
+    slot.claimed = false;
+    let result = Navigation {
+        file_id: next.file_id,
+        fragment: visit.fragment,
+        can_back: !slot.history.back.is_empty(),
+        can_forward: !slot.history.forward.is_empty(),
+        focused: false,
+    };
+    inner.book.forget(label);
+    inner.book.register(label, Some(key));
+    state.assets.lock().unwrap().revoke_window(label);
+    if result.file_id != file_id && matches!(sessions.sessions.is_read_only(&file_id), Ok(true)) {
+        let _ = sessions.sessions.close_session(&file_id);
+    }
+    Ok(result)
+}
+
+fn external(href: &str) -> Result<Url> {
+    let lower = href.to_ascii_lowercase();
+    if href.len() > 8192
+        || href.contains('\\')
+        || href.chars().any(|c| c.is_control() || c.is_whitespace())
+        || !(lower.starts_with("https://")
+            || lower.starts_with("http://")
+            || lower.starts_with("mailto:"))
+    {
+        return Err(DENIED);
+    }
+    let url = Url::parse(href).map_err(|_| DENIED)?;
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(DENIED);
+    }
+    match url.scheme() {
+        "http" | "https" if url.has_host() => Ok(url),
+        "mailto"
+            if !url.path().is_empty()
+                && !url.has_host()
+                && !lower.contains("%0a")
+                && !lower.contains("%0d") =>
+        {
+            Ok(url)
+        }
+        _ => Err(DENIED),
+    }
+}
+
+#[tauri::command]
+pub fn preview_external(window: WebviewWindow, file_id: String, href: String) -> Result<()> {
+    document(&window, &file_id)?;
+    window
+        .app_handle()
+        .opener()
+        .open_url(external(&href)?.as_str(), None::<&str>)
+        .map_err(|_| "open failed")
+}
+
+fn image_type(bytes: &[u8]) -> Result<&'static str> {
+    match bytes {
+        [137, 80, 78, 71, 13, 10, 26, 10, ..] => Ok("image/png"),
+        [255, 216, 255, ..] => Ok("image/jpeg"),
+        _ if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") => Ok("image/gif"),
+        _ if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") => Ok("image/webp"),
+        _ if bytes.get(4..12) == Some(b"ftypavif") => Ok("image/avif"),
+        _ if bytes.starts_with(b"BM") && bytes.len() >= 54 => Ok("image/bmp"),
+        _ => Err(DENIED),
+    }
+}
+
+#[tauri::command]
+pub fn preview_image(window: WebviewWindow, file_id: String, src: String) -> Result<String> {
+    let doc = document(&window, &file_id)?;
+    if DocumentFormat::from_path(&doc) != DocumentFormat::Markdown || src.len() > 8192 {
+        return Err(DENIED);
+    }
+    let ResolvedMarkdownAsset::Local(path) = resolve_markdown_asset(&doc, &src) else {
+        return Err(DENIED);
+    };
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if !matches!(
+        ext.as_str(),
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "bmp"
+    ) || path.metadata().map_err(|_| DENIED)?.len() > 32 * 1024 * 1024
+    {
+        return Err(DENIED);
+    }
+    let bytes = std::fs::read(path).map_err(|_| DENIED)?;
+    let mime = image_type(&bytes)?;
+    let state = shell(window.app_handle());
+    let inner = state.inner.lock().unwrap();
+    let label = window.label();
+    if !inner.slots.get(label).is_some_and(|s| owns(s, &file_id)) {
+        return Err(DENIED);
+    }
+    let token = state.assets.lock().unwrap().mint_image(label, bytes, mime);
+    #[cfg(target_os = "windows")]
+    let base = "http://ywasset.localhost";
+    #[cfg(not(target_os = "windows"))]
+    let base = "ywasset://localhost";
+    Ok(format!("{base}/{token}"))
+}
+
+#[derive(Serialize)]
+pub struct Modes {
+    markdown: OpenMode,
+    pdf: OpenMode,
+}
+
+#[tauri::command]
+pub fn get_open_preferences(app: AppHandle) -> Modes {
+    let state = shell(&app);
+    let inner = state.inner.lock().unwrap();
+    Modes {
+        markdown: inner.prefs.markdown.map_or(OpenMode::Preview, |p| p.mode),
+        pdf: inner.prefs.pdf.map_or(OpenMode::Preview, |p| p.mode),
+    }
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum Choice {
+    Preview,
+    Edit,
+    Later,
+}
+
+#[tauri::command]
+pub fn preview_prompt(
+    window: WebviewWindow,
+    file_id: String,
+    choice: Option<Choice>,
+) -> Result<bool> {
+    let doc = document(&window, &file_id)?;
+    let format = DocumentFormat::from_path(&doc);
+    let state = shell(window.app_handle());
+    let mut inner = state.inner.lock().unwrap();
+    let super::ShellInner {
+        prefs,
+        prefs_path,
+        slots,
+        ..
+    } = &mut *inner;
+    let slot = slots
+        .get_mut(window.label())
+        .filter(|s| owns(s, &file_id))
+        .ok_or(DENIED)?;
+    answer(prefs_path, prefs, slot, format, choice)
+}
+
+fn answer(
+    path: &Path,
+    prefs: &mut preferences::OpenPreferences,
+    slot: &mut HandshakeSlot,
+    format: DocumentFormat,
+    choice: Option<Choice>,
+) -> Result<bool> {
+    let mut next = prefs.clone();
+    if choice.is_none() {
+        if !slot.prompt || next.for_format(format).is_some_and(|p| p.prompted) {
+            return Ok(false);
+        }
+    } else if !slot.claimed {
+        return Ok(false);
+    }
+    let mode = if matches!(choice, Some(Choice::Edit)) {
+        OpenMode::Edit
+    } else {
+        OpenMode::Preview
+    };
+    if !next.set(
+        format,
+        TypePreference {
+            mode,
+            prompted: true,
+        },
+    ) {
+        return Err(DENIED);
+    }
+    preferences::save(path, &next).map_err(|_| "save failed")?;
+    *prefs = next;
+    slot.prompt = false;
+    slot.claimed = choice.is_none();
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn history_only_commits_successful_visits_and_clears_forward_branch() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let a = root.join("a.md");
+        let b = root.join("文 档.MARKDOWN");
+        let c = root.join("c.pdf");
+        for path in [&a, &b, &c] {
+            fs::write(path, b"").unwrap();
+        }
+        let mut h = History::default();
+        assert!(h.target(Action::Back, &a, None).is_err());
+        let visit = h
+            .target(Action::Follow, &a, Some("./文%20档.MARKDOWN#top"))
+            .unwrap();
+        assert_eq!(visit.path, b);
+        h.commit(Action::Follow, a.clone(), visit.fragment);
+        assert_eq!(h.target(Action::Back, &b, None).unwrap().path, a);
+        h.commit(Action::Back, b, "".into());
+        assert_eq!(h.target(Action::Forward, &a, None).unwrap().fragment, "top");
+        assert!(h.target(Action::Forward, &a, Some("c.pdf")).is_err());
+        assert!(h.target(Action::Follow, &a, Some("missing.md")).is_err());
+        assert_eq!(h.target(Action::Follow, &a, Some("c.pdf")).unwrap().path, c);
+        h.commit(Action::Follow, a, String::new());
+        assert!(h.target(Action::Forward, &c, None).is_err());
+    }
+
+    #[test]
+    fn reject_non_document_and_disguised_targets() {
+        let dir = tempfile::tempdir().unwrap();
+        let doc = dir.path().join("note.md");
+        let h = History::default();
+        for file in ["x.exe", "x.sh", "x.app", "x.docx", "x.png"] {
+            fs::write(dir.path().join(file), b"").unwrap();
+            assert!(h.target(Action::Follow, &doc, Some(file)).is_err());
+        }
+        fs::create_dir(dir.path().join("folder.md")).unwrap();
+        for path in [
+            "file:///a.md",
+            "%2Fa.md",
+            "//host/a.pdf",
+            "C:%5Ctmp%5Ca.md",
+            "https://x/y.md",
+            "folder.md",
+            "bad%00.md",
+            "bad%FF.md",
+            "bad%.md",
+        ] {
+            assert!(h.target(Action::Follow, &doc, Some(path)).is_err());
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.path().join("x.sh"), dir.path().join("fake.md"))
+                .unwrap();
+            assert!(h.target(Action::Follow, &doc, Some("fake.md")).is_err());
+        }
+    }
+
+    #[test]
+    fn external_urls_are_explicit_and_never_paths() {
+        for href in [
+            "https://example.org",
+            "HTTP://example.org",
+            "mailto:x@example.org",
+        ] {
+            assert!(external(href).is_ok());
+        }
+        for href in [
+            "mailto:x%0Afoo",
+            "file:///tmp/a.md",
+            "../a.pdf",
+            "//x",
+            "javascript:x",
+            "data:text/html,test",
+            "tel:1",
+            "https://user@example.org",
+            "http:\\x",
+        ] {
+            assert!(external(href).is_err());
+        }
+    }
+
+    #[test]
+    fn only_delivered_current_session_can_authorize_an_image() {
+        let mut slot = HandshakeSlot {
+            file_id: Some("id".into()),
+            ..Default::default()
+        };
+        assert!(!owns(&slot, "id"));
+        slot.ready = true;
+        slot.deliver().unwrap();
+        assert!(owns(&slot, "id"));
+        assert!(!owns(&slot, "other"));
+        assert!(image_type(b"<script>unsafe</script>").is_err());
+        assert_eq!(image_type(super::super::PROBE_PNG), Ok("image/png"));
+    }
+
+    fn pending() -> HandshakeSlot {
+        HandshakeSlot {
+            prompt: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn questions_are_exclusive_persistent_and_limited_to_system_opens() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = preferences::preferences_path(dir.path());
+        let mut prefs = preferences::OpenPreferences::default();
+        let mut md = pending();
+        let mut pdf = pending();
+        let m = DocumentFormat::Markdown;
+        let p = DocumentFormat::Pdf;
+        assert_eq!(
+            answer(&path, &mut prefs, &mut HandshakeSlot::default(), m, None),
+            Ok(false)
+        );
+        assert_eq!(
+            answer(&path, &mut prefs, &mut md, m, Some(Choice::Edit)),
+            Ok(false)
+        );
+        assert_eq!(answer(&path, &mut prefs, &mut md, m, None), Ok(true));
+        assert_eq!(
+            answer(&path, &mut prefs, &mut pending(), m, None),
+            Ok(false)
+        );
+        assert_eq!(answer(&path, &mut prefs, &mut pdf, p, None), Ok(true));
+        assert_eq!(
+            answer(&path, &mut prefs, &mut md, m, Some(Choice::Edit)),
+            Ok(true)
+        );
+        assert_eq!(
+            answer(&path, &mut prefs, &mut pdf, p, Some(Choice::Later)),
+            Ok(true)
+        );
+        let mut loaded = preferences::load(&path);
+        assert_eq!(loaded.markdown.unwrap().mode, OpenMode::Edit);
+        assert_eq!(loaded.pdf.unwrap().mode, OpenMode::Preview);
+        assert_eq!(
+            answer(&path, &mut loaded, &mut pending(), p, None),
+            Ok(false)
+        );
+        assert_eq!(
+            answer(&path, &mut loaded, &mut md, m, Some(Choice::Preview)),
+            Ok(false)
+        );
+    }
+
+    #[test]
+    fn failed_preferences_save_keeps_previous_state_and_allows_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut prefs = preferences::OpenPreferences::default();
+        let mut slot = pending();
+        assert!(answer(
+            dir.path(),
+            &mut prefs,
+            &mut slot,
+            DocumentFormat::Markdown,
+            None
+        )
+        .is_err());
+        assert!(slot.prompt && !slot.claimed);
+        assert_eq!(prefs.markdown, None);
+    }
+}

@@ -6,6 +6,7 @@ use std::collections::HashMap;
 struct Grant {
     window_label: String,
     bytes: Vec<u8>,
+    content_type: &'static str,
 }
 
 #[derive(Debug, Default)]
@@ -23,12 +24,22 @@ pub struct AssetDecision {
 
 impl AssetGate {
     pub fn mint(&mut self, window_label: &str, bytes: Vec<u8>) -> String {
+        self.mint_image(window_label, bytes, "image/png")
+    }
+
+    pub fn mint_image(
+        &mut self,
+        window_label: &str,
+        bytes: Vec<u8>,
+        content_type: &'static str,
+    ) -> String {
         let token = uuid::Uuid::new_v4().simple().to_string();
         self.grants.insert(
             token.clone(),
             Grant {
                 window_label: window_label.to_string(),
                 bytes,
+                content_type,
             },
         );
         token
@@ -48,7 +59,7 @@ impl AssetGate {
                 status: 200,
                 token_ok: true,
                 body: grant.bytes.clone(),
-                content_type: "image/png",
+                content_type: grant.content_type,
             },
             Some(_) => AssetDecision {
                 status: 403,
@@ -92,6 +103,9 @@ pub fn response(decision: &AssetDecision) -> tauri::http::Response<Vec<u8>> {
     tauri::http::Response::builder()
         .status(decision.status)
         .header(tauri::http::header::CONTENT_TYPE, content_type)
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Cache-Control", "no-store")
+        .header("Content-Security-Policy", "default-src 'none'; sandbox")
         .body(decision.body.clone())
         .unwrap_or_else(|_| {
             tauri::http::Response::builder()

@@ -993,7 +993,14 @@ export function AppShell() {
         unlistenHandoff = fn;
       },
     );
-    void listen<string>("editor-focus", (event) => onHandoff(event.payload)).then(
+    void listen<string>("editor-focus", ({ payload }) => {
+      const state = useAppStore.getState();
+      if (state.files.some((file) => file.fileId === payload)) {
+        state.setActive(payload);
+      } else {
+        onHandoff(payload);
+      }
+    }).then(
       (fn) => {
         if (cancelledQuit) {
           fn();

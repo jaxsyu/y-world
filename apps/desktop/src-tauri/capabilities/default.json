@@ -32,6 +32,7 @@
     "allow-pick-save-path",
     "allow-write-bytes-to-path",
     "allow-perf-record",
+    "allow-get-open-preferences",
     "allow-preview-ready",
     "allow-preview-show",
     "allow-preview-signal",
