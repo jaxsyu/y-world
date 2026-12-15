@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   beginAppQuit,
@@ -28,6 +29,8 @@ import {
   pickSavePath,
   registerPaths,
   takeEditorHandoff,
+  editorHandoffFailed,
+  editorPainted,
   editorReady,
   getFileMeta,
   takePendingOpenPaths,
@@ -60,6 +63,22 @@ import { RecoveryModal } from "./RecoveryModal";
 import { WorkspaceHeader } from "./WorkspaceHeader";
 import { WorkspaceSidebar } from "./WorkspaceSidebar";
 import { MarkdownFormatBar } from "./MarkdownFormatBar";
+
+async function acceptEditorHandoff(
+  fileId: string,
+  addOpened: (files: Awaited<ReturnType<typeof getFileMeta>>[]) => void,
+): Promise<void> {
+  try {
+    const meta = await getFileMeta(fileId);
+    addOpened([meta]);
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    });
+    await editorPainted(fileId);
+  } catch {
+    await editorHandoffFailed(fileId);
+  }
+}
 
 function previewSpikeShell(): boolean {
   const flag = (globalThis as { __YWORLD_SPIKE__?: number }).__YWORLD_SPIKE__;
@@ -206,6 +225,10 @@ export function AppShell() {
   const quitRemainingRef = useRef<string[]>([]);
   const exitStartedRef = useRef(false);
   const requestAppQuitRef = useRef<() => void>(() => {});
+  const requestWindowCloseRef = useRef<() => void>(() => {});
+  const closeIntentRef = useRef<"quit" | "window">("quit");
+  const allowCloseRef = useRef(false);
+  const handoffSeenRef = useRef(new Set<string>());
   const bytesGetterRef = useRef<(() => Promise<Uint8Array | null>) | null>(
     null,
   );
@@ -413,6 +436,16 @@ export function AppShell() {
         } catch {
           /* Spike commands exist only in the spike process. */
         }
+      } else {
+        try {
+          const fileId = await takeEditorHandoff();
+          if (fileId && !handoffSeenRef.current.has(fileId)) {
+            handoffSeenRef.current.add(fileId);
+            await acceptEditorHandoff(fileId, addOpened);
+          }
+        } catch {
+          /* The handoff command is absent outside the desktop shell. */
+        }
       }
       const pending = await takePendingOpenPaths();
       if (pending.length) {
@@ -490,6 +523,36 @@ export function AppShell() {
     setCloseSaveBusy(false);
   };
 
+  const finishCloseIntent = () => {
+    if (closeIntentRef.current === "window") {
+      if (exitStartedRef.current) {
+        return;
+      }
+      exitStartedRef.current = true;
+      stopQuit();
+      void (async () => {
+        const ids = useAppStore.getState().tabs.map((tab) => tab.fileId);
+        for (const fileId of ids) {
+          useAppStore.getState().closeTab(fileId);
+          try {
+            await closeFileSession(fileId);
+          } catch {
+            /* session may already be closed */
+          }
+        }
+        allowCloseRef.current = true;
+        try {
+          await getCurrentWindow().destroy();
+        } catch {
+          exitStartedRef.current = false;
+          allowCloseRef.current = false;
+        }
+      })();
+      return;
+    }
+    exitAfterSessions();
+  };
+
   const advanceQuit = () => {
     const step = continueAppQuit(quitRemainingRef.current, "confirm");
     if (step.kind === "ask") {
@@ -498,11 +561,12 @@ export function AppShell() {
       return;
     }
     if (step.kind === "exit") {
-      exitAfterSessions();
+      finishCloseIntent();
     }
   };
 
   const requestAppQuit = () => {
+    closeIntentRef.current = "quit";
     if (quittingRef.current || exitStartedRef.current) {
       return;
     }
@@ -515,7 +579,7 @@ export function AppShell() {
     }
     const step = beginAppQuit(unsaved);
     if (step.kind !== "ask") {
-      exitAfterSessions();
+      finishCloseIntent();
       return;
     }
     quittingRef.current = true;
@@ -523,6 +587,23 @@ export function AppShell() {
     askQuitFile(step.fileId);
   };
   requestAppQuitRef.current = requestAppQuit;
+
+  const requestWindowClose = () => {
+    if (quittingRef.current || exitStartedRef.current) {
+      return;
+    }
+    closeIntentRef.current = "window";
+    const unsaved = unsavedCloseIds(useAppStore.getState().tabs);
+    const step = beginAppQuit(unsaved);
+    if (step.kind !== "ask") {
+      finishCloseIntent();
+      return;
+    }
+    quittingRef.current = true;
+    quitRemainingRef.current = step.remaining;
+    askQuitFile(step.fileId);
+  };
+  requestWindowCloseRef.current = requestWindowClose;
 
   const cancelPendingClose = () => {
     if (closeSaveBusyRef.current) {
@@ -890,12 +971,64 @@ export function AppShell() {
   ]);
 
   useEffect(() => {
+    let unlistenQuit: (() => void) | undefined;
+    let unlistenHandoff: (() => void) | undefined;
+    let unlistenFocus: (() => void) | undefined;
+    let cancelledQuit = false;
+    const onHandoff = (fileId: unknown) => {
+      if (typeof fileId !== "string" || handoffSeenRef.current.has(fileId)) {
+        return;
+      }
+      handoffSeenRef.current.add(fileId);
+      void acceptEditorHandoff(fileId, (files) => {
+        useAppStore.getState().addOpened(files);
+      });
+    };
+    void listen<string>("editor-handoff", (event) => onHandoff(event.payload)).then(
+      (fn) => {
+        if (cancelledQuit) {
+          fn();
+          return;
+        }
+        unlistenHandoff = fn;
+      },
+    );
+    void listen<string>("editor-focus", (event) => onHandoff(event.payload)).then(
+      (fn) => {
+        if (cancelledQuit) {
+          fn();
+          return;
+        }
+        unlistenFocus = fn;
+      },
+    );
+    void listen("app-quit-requested", () => {
+      requestAppQuitRef.current();
+    }).then((fn) => {
+      if (cancelledQuit) {
+        fn();
+        return;
+      }
+      unlistenQuit = fn;
+    });
+    return () => {
+      cancelledQuit = true;
+      unlistenQuit?.();
+      unlistenHandoff?.();
+      unlistenFocus?.();
+    };
+  }, []);
+
+  useEffect(() => {
     let unlisten: (() => void) | undefined;
     let cancelled = false;
     void getCurrentWindow()
       .onCloseRequested((event) => {
+        if (allowCloseRef.current) {
+          return;
+        }
         event.preventDefault();
-        requestAppQuitRef.current();
+        requestWindowCloseRef.current();
       })
       .then((fn) => {
         if (cancelled) {

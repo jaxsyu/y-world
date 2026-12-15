@@ -89,6 +89,7 @@ struct FileSession {
     /// at or below this floor is stale. Zero means "the bytes we opened".
     last_saved_edit_generation: u64,
     backup_created: bool,
+    read_only: bool,
 }
 
 pub struct FileSessionStore {
@@ -144,6 +145,32 @@ impl FileSessionStore {
     }
 
     pub fn open_path(&self, path: PathBuf) -> Result<OpenedFileDto, SessionError> {
+        self.open_path_mode(path, false)
+    }
+
+    /// Preview sessions cannot be saved. An existing session for the path is reused as-is.
+    pub fn open_preview(&self, path: PathBuf) -> Result<OpenedFileDto, SessionError> {
+        self.open_path_mode(path, true)
+    }
+
+    pub fn set_writable(&self, file_id: &str) -> Result<(), SessionError> {
+        let mut sessions = self.sessions.lock().unwrap();
+        let session = sessions.get_mut(file_id).ok_or(SessionError::NotFound)?;
+        session.read_only = false;
+        Ok(())
+    }
+
+    pub fn is_read_only(&self, file_id: &str) -> Result<bool, SessionError> {
+        let sessions = self.sessions.lock().unwrap();
+        let session = sessions.get(file_id).ok_or(SessionError::NotFound)?;
+        Ok(session.read_only)
+    }
+
+    fn open_path_mode(
+        &self,
+        path: PathBuf,
+        read_only: bool,
+    ) -> Result<OpenedFileDto, SessionError> {
         let key = Self::canonical_key(&path);
         {
             let sessions = self.sessions.lock().unwrap();
@@ -190,6 +217,7 @@ impl FileSessionStore {
                 save_generation: 0,
                 last_saved_edit_generation: 0,
                 backup_created: false,
+                read_only,
             },
         );
         Ok(dto)

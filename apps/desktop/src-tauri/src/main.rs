@@ -3,7 +3,9 @@
 
 fn main() {
     yworld_desktop_lib::perf::process_start();
-    if std::env::var("YWORLD_PREVIEW_SPIKE").ok().as_deref() == Some("1") {
+    let probe = option_env!("YWORLD_OPEN_PROBE") == Some("1")
+        || std::env::var("YWORLD_PREVIEW_SPIKE").ok().as_deref() == Some("1");
+    if probe {
         yworld_desktop_lib::run_preview_spike();
     } else {
         yworld_desktop_lib::run();

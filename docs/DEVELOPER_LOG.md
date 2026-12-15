@@ -4,6 +4,38 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ---
 
+## 2026-12-15 — 预览阶段 1A：只读窗口、打开路由、显示信号
+
+风险档：高。分支 `feature/preview-mode`。没有改原子保存、指纹或冲突判定。写命令在预览窗口上于查找会话之前拒绝。没有新增依赖。没有替换 `/Applications/Yworld.app`。Windows 未测。
+
+**行为**
+
+`Ready` 时队列有文件就只开预览，没有文件就马上创建主窗口。驻留且没有可见窗口时，`Reopen` 创建主窗口。热启动带文件只开预览。预览窗口先隐藏，主题背景按系统外观设成浅色 `#f4f1ea` 或深色 `#1c1b19`。隐藏期间 `setTimeout(0)`、微任务和 `document.fonts.ready` 会到；`requestAnimationFrame` 在显示之后才到。显示走这个定时器，3 秒超时只兜底。预览保存返回的文本含 `not allowed`。`ywasset://localhost/{token}` 同窗口图片加载成功，坏 token 为 403。编辑交接在主窗口画出之后关掉预览；文件已经在编辑器里则聚焦该标签。关掉最后一个窗口后进程还在。
+
+**命令**
+
+- `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib --offline`：37 项通过。
+- `cargo clippy --lib --offline -- -D warnings` 通过。
+- `pnpm typecheck`、`pnpm lint`、`pnpm test`（75 项）通过。lint 仍有两条原有 warning（markdown-engine 的 react-refresh）。
+- 调试包：`CARGO_TARGET_DIR=/tmp/yworld-1a-cargo pnpm exec tauri build --debug --bundles app`。产物 `/tmp/yworld-1a-cargo/debug/bundle/macos/Yworld.app`。没有跑 release，没有跑 `cargo fmt --check`。
+
+**实测（Apple M1，macOS 15.8.4，上述 debug 包，n=1）**
+
+- 无文件冷启动：`ready queued_files=0`，`main_window_created reason=cold` 在进程内 191–675ms。没有预览窗口。
+- 带文件冷启动：`opened` 在 `ready` 之前，`queued_files=1`，只创建预览。窗口创建到 `preview_shown reason=signal` 为 205ms。没有主窗口，也没有走到 3 秒超时。
+- 主窗口已在时再打开文件：只创建预览，没有 `main_window_created`，没有 `main_focus`。创建到显示 100ms。`script`、`microtask`、`fonts`、`timer`、`acl-denied` 的 `shown=0`；`raf` 的 `shown=1`。
+- 预览里调用 `save_file_bytes` 得到 `acl-denied`（返回文本含 `not allowed`），不是 `acl-other`。
+- `YWORLD_PREVIEW_ASSET_PROBE=1`：协议日志 `token_ok=1 status=200` 且 `asset-load`；坏 token `token_ok=0 status=403` 且 `asset-bad-error`。日志没有路径。
+- 交接探针：`main_window_created reason=handoff` 之后 `handoff_closed_preview`（进程内约 384ms）。同一文件再打开是 `editor_focus`，没有第二个预览。
+- 关掉最后一个窗口：`windows_empty`，`exit_requested windows=0`，进程仍是同一个 pid。再 `open -a`：`reopen has_visible=0` 到 `main_window_created reason=reopen` 为 30ms（进程内）。从发出 `open` 到看见 `reopen` 日志不超过 285ms。打开期间子进程数是 0。
+- 预览入口的静态依赖走了 3 个脚本，没有 React、Zustand、Milkdown、CodeMirror、SuperDoc、EmbedPDF 或 `vendor-*`。
+
+**未验证**
+
+Finder 双击和 Dock 图标的字面点击。交接失败和 15 秒超时没有在界面上等待。主窗口保存的界面路径没有重跑。无窗口时的 ⌘Q 没有单独测。release 耗时未测。Windows 未测。
+
+---
+
 ## 2026-12-15 — 保存之后不再把恢复快照写回来
 
 风险档：高。分支 `fix/snapshot-after-save`。没有改 `atomic_write`、指纹算法或 `check_conflict`。没有合并到 `main`。

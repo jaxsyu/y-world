@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 interface PreviewDelivery {
   fileId?: string | null;
   error?: string | null;
+  prompt?: boolean;
+  assetUrl?: string | null;
 }
 
 interface SpikeMode {
@@ -118,6 +120,70 @@ async function readLength(fileId: string): Promise<number> {
   return bytes.length;
 }
 
+function reportSignal(kind: string): void {
+  void invoke("preview_signal", { kind }).catch(() => {
+    /* The spike page does not have this command. */
+  });
+}
+
+async function productionPreview(): Promise<void> {
+  reportSignal("script");
+  queueMicrotask(() => reportSignal("microtask"));
+  window.setTimeout(() => reportSignal("timer"), 0);
+  window.setTimeout(() => reportSignal("timer-50"), 50);
+  void document.fonts.ready.then(() => reportSignal("fonts"));
+  window.requestAnimationFrame(() => reportSignal("raf"));
+  try {
+    await invoke("save_file_bytes", {
+      fileId: "missing",
+      bytes: [],
+      editGeneration: 0,
+    });
+    reportSignal("acl-allowed");
+  } catch (error) {
+    reportSignal(
+      String(error).includes("not allowed") ? "acl-denied" : "acl-other",
+    );
+  }
+
+  const delivery = await invoke<PreviewDelivery | null>("preview_ready");
+  const edit = document.getElementById("edit");
+  if (delivery?.error) {
+    setStatus(delivery.error);
+    if (edit instanceof HTMLButtonElement) {
+      edit.hidden = false;
+      edit.addEventListener("click", () => {
+        void invoke("open_in_editor", { fileId: delivery.fileId ?? null }).catch(
+          () => {
+            setStatus("暂时无法打开编辑器，预览窗口仍在");
+          },
+        );
+      });
+    }
+    await invoke("preview_show", { reason: "error" });
+    return;
+  }
+  if (!delivery?.fileId) {
+    setStatus("没有文件");
+    await invoke("preview_show", { reason: "error" });
+    return;
+  }
+  setStatus("正在打开");
+  if (delivery.assetUrl) {
+    const loaded = new Image();
+    loaded.onload = () => reportSignal("asset-load");
+    loaded.onerror = () => reportSignal("asset-error");
+    loaded.src = delivery.assetUrl;
+    const blocked = new Image();
+    blocked.onload = () => reportSignal("asset-bad-load");
+    blocked.onerror = () => reportSignal("asset-bad-error");
+    blocked.src = "ywasset://localhost/not-a-real-token";
+  }
+  window.setTimeout(() => {
+    void invoke("preview_show", { reason: "signal" });
+  }, 0);
+}
+
 async function main(): Promise<void> {
   await checkHighlight();
   await checkAcl();
@@ -163,7 +229,22 @@ async function main(): Promise<void> {
   }
 }
 
-void main().catch(() => {
-  setStatus("预览失败");
-  void show("error");
-});
+void (async () => {
+  try {
+    await invoke("spike_mode");
+  } catch {
+    try {
+      await productionPreview();
+    } catch {
+      setStatus("预览失败");
+      await invoke("preview_show", { reason: "error" }).catch(() => undefined);
+    }
+    return;
+  }
+  try {
+    await main();
+  } catch {
+    setStatus("预览失败");
+    await show("error");
+  }
+})();

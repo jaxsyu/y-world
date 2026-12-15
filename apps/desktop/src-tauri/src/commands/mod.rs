@@ -2,7 +2,27 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::Mutex;
 
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
+
+fn preview_label(label: &str) -> bool {
+    label.starts_with("pv") || label.starts_with("pe")
+}
+
+fn reject_write(
+    window: &WebviewWindow,
+    state: &AppState,
+    file_id: Option<&str>,
+) -> Result<(), String> {
+    if preview_label(window.label()) {
+        return Err("not allowed".to_string());
+    }
+    if let Some(file_id) = file_id {
+        if state.sessions.is_read_only(file_id).unwrap_or(false) {
+            return Err("not allowed".to_string());
+        }
+    }
+    Ok(())
+}
 use tauri_plugin_dialog::DialogExt;
 
 use crate::file_service::atomic_write;
@@ -93,7 +113,14 @@ pub async fn pick_open_files(
 }
 
 #[tauri::command]
-pub fn read_file_bytes(state: State<'_, AppState>, file_id: String) -> Result<Vec<u8>, String> {
+pub fn read_file_bytes(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    file_id: String,
+) -> Result<Vec<u8>, String> {
+    if !crate::shell::preview_owns_file(window.app_handle(), window.label(), &file_id) {
+        return Err("not allowed".to_string());
+    }
     state
         .sessions
         .read_bytes(&file_id)
@@ -101,7 +128,14 @@ pub fn read_file_bytes(state: State<'_, AppState>, file_id: String) -> Result<Ve
 }
 
 #[tauri::command]
-pub fn get_file_meta(state: State<'_, AppState>, file_id: String) -> Result<OpenedFileDto, String> {
+pub fn get_file_meta(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    file_id: String,
+) -> Result<OpenedFileDto, String> {
+    if !crate::shell::preview_owns_file(window.app_handle(), window.label(), &file_id) {
+        return Err("not allowed".to_string());
+    }
     state
         .sessions
         .peek_meta(&file_id)
@@ -110,11 +144,13 @@ pub fn get_file_meta(state: State<'_, AppState>, file_id: String) -> Result<Open
 
 #[tauri::command]
 pub fn save_file_bytes(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     file_id: String,
     bytes: Vec<u8>,
     edit_generation: u64,
 ) -> Result<SaveResultDto, String> {
+    reject_write(&window, &state, Some(&file_id))?;
     let result = save_and_drop_snapshots(
         &state.sessions,
         &state.recovery,
@@ -131,7 +167,12 @@ pub fn save_file_bytes(
 }
 
 #[tauri::command]
-pub fn notify_edit(state: State<'_, AppState>, file_id: String) -> Result<u64, String> {
+pub fn notify_edit(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    file_id: String,
+) -> Result<u64, String> {
+    reject_write(&window, &state, Some(&file_id))?;
     state
         .sessions
         .bump_edit_generation(&file_id)
@@ -140,12 +181,14 @@ pub fn notify_edit(state: State<'_, AppState>, file_id: String) -> Result<u64, S
 
 #[tauri::command]
 pub fn write_recovery_snapshot(
+    window: WebviewWindow,
     _app: AppHandle,
     state: State<'_, AppState>,
     file_id: String,
     bytes: Vec<u8>,
     edit_generation: u64,
 ) -> Result<(), String> {
+    reject_write(&window, &state, Some(&file_id))?;
     commit_recovery_snapshot(
         &state.sessions,
         &state.recovery,
@@ -173,9 +216,11 @@ pub fn read_recovery_snapshot(
 
 #[tauri::command]
 pub fn dismiss_recovery_snapshot(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     snapshot_id: String,
 ) -> Result<(), String> {
+    reject_write(&window, &state, None)?;
     state
         .recovery
         .remove_snapshot(&snapshot_id)
@@ -221,11 +266,17 @@ pub fn blank_docx_template() -> Vec<u8> {
 
 #[tauri::command]
 pub fn exit_app(app: AppHandle) {
+    crate::shell::allow_process_exit();
     app.exit(0);
 }
 
 #[tauri::command]
-pub fn close_file_session(state: State<'_, AppState>, file_id: String) -> Result<(), String> {
+pub fn close_file_session(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    file_id: String,
+) -> Result<(), String> {
+    reject_write(&window, &state, Some(&file_id))?;
     let closed = state.sessions.close_session(&file_id);
     // Intentional close (including "don't save") drops recovery data.
     // A crash never reaches this command, so those snapshots stay.
@@ -235,10 +286,14 @@ pub fn close_file_session(state: State<'_, AppState>, file_id: String) -> Result
 
 #[tauri::command]
 pub async fn pick_save_path(
+    window: WebviewWindow,
     app: AppHandle,
     suggested_name: String,
     extension: String,
 ) -> Result<Option<String>, String> {
+    if preview_label(window.label()) {
+        return Err("not allowed".to_string());
+    }
     let ext = extension.trim_start_matches('.');
     let path = app
         .dialog()
@@ -252,7 +307,14 @@ pub async fn pick_save_path(
 }
 
 #[tauri::command]
-pub fn write_bytes_to_path(path: String, bytes: Vec<u8>) -> Result<(), String> {
+pub fn write_bytes_to_path(
+    window: WebviewWindow,
+    path: String,
+    bytes: Vec<u8>,
+) -> Result<(), String> {
+    if preview_label(window.label()) {
+        return Err("not allowed".to_string());
+    }
     let dest = PathBuf::from(&path);
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -330,11 +392,13 @@ pub fn resolve_markdown_asset(
 
 #[tauri::command]
 pub fn write_asset_relative(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     file_id: String,
     relative_path: String,
     bytes: Vec<u8>,
 ) -> Result<(), String> {
+    reject_write(&window, &state, Some(&file_id))?;
     if relative_path.contains("..") || relative_path.starts_with('/') {
         return Err("invalid relative path".into());
     }

@@ -16,6 +16,7 @@ use crate::perf;
 const SHOW_TIMEOUT: Duration = Duration::from_secs(3);
 
 static ERROR_WINDOWS: AtomicU64 = AtomicU64::new(0);
+static QUEUED_OPENS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Handshake {
@@ -109,7 +110,14 @@ fn spike_log(line: &str) {
     }
     let row = format!("ms={} {line}", perf::elapsed_ms());
     eprintln!("yworld_spike {row}");
-    let Some(path) = std::env::var_os("YWORLD_SPIKE_LOG") else {
+    let path = std::env::var_os("YWORLD_SPIKE_LOG").or_else(|| {
+        if option_env!("YWORLD_OPEN_PROBE") == Some("1") {
+            Some(std::ffi::OsString::from("/tmp/yworld-open-probe/gate.log"))
+        } else {
+            None
+        }
+    });
+    let Some(path) = path else {
         return;
     };
     if let Ok(mut file) = std::fs::OpenOptions::new()
@@ -131,6 +139,7 @@ fn state(app: &AppHandle) -> Arc<SpikeState> {
 }
 
 pub fn run(context: tauri::Context<tauri::Wry>) {
+    spike_log("spike_enter");
     let argv = commands::collect_launch_file_paths()
         .into_iter()
         .map(PathBuf::from)
@@ -201,7 +210,8 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             tauri::RunEvent::Opened { urls } => on_opened(app, &urls),
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen {
-                has_visible_windows, ..
+                has_visible_windows,
+                ..
             } => {
                 spike_log(&format!(
                     "reopen has_visible={}",
@@ -225,9 +235,10 @@ impl SpikeState {
     fn handle_asset(&self, window_label: &str, path: &str) -> tauri::http::Response<Vec<u8>> {
         let token = path.trim_start_matches('/');
         let inner = self.inner.lock().unwrap();
-        let allowed = inner.grants.get(token).filter(|grant| {
-            grant.window_label == window_label && !grant.bytes.is_empty()
-        });
+        let allowed = inner
+            .grants
+            .get(token)
+            .filter(|grant| grant.window_label == window_label && !grant.bytes.is_empty());
         match allowed {
             Some(grant) => tauri::http::Response::builder()
                 .status(200)
@@ -256,14 +267,19 @@ fn on_ready(app: &AppHandle) {
     let argv = std::mem::take(&mut inner.argv);
     let asset_mode = flag("YWORLD_SPIKE_ASSET");
     drop(inner);
-    spike_log("ready");
+    let queued = std::mem::take(&mut *QUEUED_OPENS.lock().unwrap());
+    spike_log(&format!(
+        "ready argv_files={} queued_files={}",
+        argv.len(),
+        queued.len()
+    ));
     #[cfg(all(target_os = "macos", not(debug_assertions)))]
     crate::macos_dock_icon::apply();
     if asset_mode {
         prepare_asset(app);
         return;
     }
-    for path in argv {
+    for path in argv.into_iter().chain(queued) {
         accept_path(app, path);
     }
     let open_windows = state(app).inner.lock().unwrap().windows.len();
@@ -274,8 +290,11 @@ fn on_ready(app: &AppHandle) {
 
 #[cfg(target_os = "macos")]
 fn on_opened(app: &AppHandle, urls: &[tauri::Url]) {
-    let ready = state(app).inner.lock().unwrap().ready_seen;
     let file_urls = urls.iter().filter(|url| url.scheme() == "file").count();
+    let ready = app
+        .try_state::<Arc<SpikeState>>()
+        .map(|spike| spike.inner.lock().unwrap().ready_seen)
+        .unwrap_or(false);
     spike_log(&format!(
         "opened urls={} file_urls={} before_ready={}",
         urls.len(),
@@ -283,8 +302,14 @@ fn on_opened(app: &AppHandle, urls: &[tauri::Url]) {
         u8::from(!ready)
     ));
     for url in urls {
-        if let Ok(path) = url.to_file_path() {
+        let Ok(path) = url.to_file_path() else {
+            continue;
+        };
+        if ready {
             accept_path(app, path);
+        } else {
+            QUEUED_OPENS.lock().unwrap().push(path);
+            spike_log("opened_queued");
         }
     }
 }
@@ -564,10 +589,7 @@ mod tests {
     #[test]
     fn payload_waits_until_ready() {
         let mut slot = HandshakeSlot::default();
-        assert_eq!(
-            slot.set_payload(Some("file".into()), None),
-            Handshake::Wait
-        );
+        assert_eq!(slot.set_payload(Some("file".into()), None), Handshake::Wait);
         match slot.set_ready() {
             Handshake::Deliver(delivery) => {
                 assert_eq!(delivery.file_id.as_deref(), Some("file"));

@@ -105,7 +105,9 @@ Rust 文件服务
 
 ### 无文件冷启动
 
-阶段 0 在 macOS 13.7.8 的 spike 包上测到：没有文件时，`Ready` 之后不创建主窗口，进程继续运行。用户再次激活应用时，系统送来 `Reopen` 且没有可见窗口，这时再创建主窗口。不设一段固定等待去等 `Opened`。同一份未安装到 `/Applications` 的包没有收到 `Opened`。命令行里已经存在的文件路径在 `Ready` 时处理。Windows 未测。
+在 `Ready` 时看 Rust 里的打开队列。队列里有文件，只开预览，不创建主窗口。队列是空的，立刻创建主窗口。进程还在、没有可见窗口时，`Reopen` 再创建主窗口。已经有主窗口时，再打开文件只开预览，不新建、也不把主窗口带到前面。
+
+`Opened` 可以在 `setup` 之前到达，先放进队列，不能在状态还没放好时读 `app.state()`。`open -a App 文件` 走的是这条路径，文件不在 argv 上，所以只读 argv 的 `take_pending_open_paths` 接不到。不设一段固定等待去等 `Opened`。Finder 里用 AppleScript `open using` 没有把独立探针拉起来，字面的双击没有测到。Dock 图标的字面点击没有测到；驻留之后再 `open -a` 测到了 `Reopen`。Windows 未测。
 
 ### 代码目录
 

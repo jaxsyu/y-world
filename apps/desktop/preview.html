@@ -8,16 +8,29 @@
       body {
         margin: 0;
         font: 16px/1.5 -apple-system, "PingFang SC", sans-serif;
-        background: #f6f5f2;
-        color: #1c1917;
+        background: #f4f1ea;
+        color: #27251f;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #1c1b19;
+          color: #eceae6;
+        }
       }
       main {
         padding: 32px;
       }
+      button {
+        margin-top: 16px;
+        font: inherit;
+      }
     </style>
   </head>
   <body>
-    <main id="status">正在打开</main>
+    <main>
+      <p id="status">正在打开</p>
+      <button id="edit" type="button" hidden>用 Yworld 编辑器打开</button>
+    </main>
     <script type="module" src="/src/preview/main.ts"></script>
   </body>
 </html>

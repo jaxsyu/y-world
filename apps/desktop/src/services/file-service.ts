@@ -191,3 +191,11 @@ export async function takeEditorHandoff(): Promise<string | null> {
 export async function editorReady(): Promise<void> {
   await tauriInvoke("editor_ready");
 }
+
+export async function editorPainted(fileId: string): Promise<void> {
+  await tauriInvoke("editor_painted", { fileId });
+}
+
+export async function editorHandoffFailed(fileId: string): Promise<void> {
+  await tauriInvoke("editor_handoff_failed", { fileId });
+}

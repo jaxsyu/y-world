@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "preview",
+  "description": "Read-only preview windows",
+  "windows": ["pv*", "pe*"],
+  "permissions": [
+    "allow-read-file-bytes",
+    "allow-get-file-meta",
+    "allow-preview-ready",
+    "allow-preview-show",
+    "allow-preview-signal",
+    "allow-open-in-editor",
+    "allow-reveal-in-finder"
+  ]
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-adopt-disk-baseline"
+description = "Enables the adopt_disk_baseline command without any pre-configured scope."
+commands.allow = ["adopt_disk_baseline"]
+
+[[permission]]
+identifier = "deny-adopt-disk-baseline"
+description = "Denies the adopt_disk_baseline command without any pre-configured scope."
+commands.deny = ["adopt_disk_baseline"]
