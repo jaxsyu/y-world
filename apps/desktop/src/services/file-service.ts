@@ -35,8 +35,11 @@ export async function pickOpenFiles(): Promise<OpenedFileDto[]> {
   return tauriInvoke<OpenedFileDto[]>("pick_open_files");
 }
 
-export async function registerPaths(paths: string[]): Promise<OpenedFileDto[]> {
-  return tauriInvoke<OpenedFileDto[]>("register_paths", { paths });
+export async function registerPaths(
+  paths: string[],
+  allowHandoff = false,
+): Promise<OpenedFileDto[]> {
+  return tauriInvoke<OpenedFileDto[]>("register_paths", { paths, allowHandoff });
 }
 
 export async function readFileBytes(fileId: string): Promise<Uint8Array> {

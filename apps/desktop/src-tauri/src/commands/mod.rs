@@ -33,11 +33,41 @@ use crate::recovery::{
     commit_recovery_snapshot, save_and_drop_snapshots, RecoveryListing, RecoveryStore,
 };
 
+// Window creation and JS listener registration are separate events.
+// The queue and the transition to live delivery share a single lock.
+#[derive(Default)]
+pub struct EditorOpens {
+    listening: bool,
+    paths: Vec<String>,
+}
+
+impl EditorOpens {
+    pub fn queue_until_listening(&mut self, path: &Path) -> bool {
+        if self.listening {
+            return false;
+        }
+        let path = path.to_string_lossy().into_owned();
+        if !self.paths.contains(&path) {
+            self.paths.push(path);
+        }
+        true
+    }
+
+    fn subscribe(&mut self) -> Vec<String> {
+        self.listening = true;
+        std::mem::take(&mut self.paths)
+    }
+
+    pub fn disconnect(&mut self) {
+        self.listening = false;
+    }
+}
+
 pub struct AppState {
     pub sessions: Arc<FileSessionStore>,
     pub recovery: Arc<RecoveryStore>,
     pub recents: Arc<RecentsStore>,
-    pub pending_open_paths: Mutex<Vec<String>>,
+    pub pending_open_paths: Mutex<EditorOpens>,
 }
 
 fn data_dir(app: &AppHandle) -> PathBuf {
@@ -54,7 +84,9 @@ pub fn collect_launch_file_paths() -> Vec<String> {
         .collect()
 }
 
-fn register_paths_impl(
+async fn register_paths_impl(
+    transfer: impl Fn(&str) -> Result<(String, tauri::async_runtime::Receiver<bool>), &'static str>,
+    allow_handoff: bool,
     sessions: &FileSessionStore,
     recents: &RecentsStore,
     paths: Vec<String>,
@@ -68,23 +100,47 @@ fn register_paths_impl(
         if DocumentFormat::from_path(&path) == DocumentFormat::Unknown {
             continue;
         }
-        sessions
+        let mut dto = sessions
             .open_path(path.clone())
-            .map(|dto| {
-                let _ = recents.add(&path);
-                opened.push(dto);
-            })
             .map_err(|e| e.to_string())?;
+        if sessions
+            .is_read_only(&dto.file_id)
+            .map_err(|e| e.to_string())?
+        {
+            // Recovery must not mount the old disk contents before restoring a snapshot.
+            if !allow_handoff {
+                return Err("preview active".into());
+            }
+            let (editor, mut result) = transfer(&dto.file_id)?;
+            if result.recv().await != Some(true) {
+                return Err("handoff failed".into());
+            }
+            if !matches!(sessions.is_read_only(&editor), Ok(false)) {
+                return Err("handoff failed".into());
+            }
+            dto = sessions.peek_meta(&editor).map_err(|e| e.to_string())?;
+        }
+        let _ = recents.add(&path);
+        opened.push(dto);
     }
     Ok(opened)
 }
 
 #[tauri::command]
-pub fn register_paths(
+pub async fn register_paths(
+    app: AppHandle,
     state: State<'_, AppState>,
     paths: Vec<String>,
+    allow_handoff: Option<bool>,
 ) -> Result<Vec<OpenedFileDto>, String> {
-    register_paths_impl(&state.sessions, &state.recents, paths)
+    register_paths_impl(
+        |id| crate::shell::transfer_preview(&app, id),
+        allow_handoff.unwrap_or(false),
+        &state.sessions,
+        &state.recents,
+        paths,
+    )
+    .await
 }
 
 pub(crate) const DOCUMENT_EXTENSIONS: &[&str] = &["md", "markdown", "docx", "pdf"];
@@ -110,7 +166,14 @@ pub async fn pick_open_files(
         .map(|p| p.to_string_lossy().into_owned())
         .collect();
 
-    register_paths_impl(&state.sessions, &state.recents, path_strings)
+    register_paths_impl(
+        |id| crate::shell::transfer_preview(&app, id),
+        true,
+        &state.sessions,
+        &state.recents,
+        path_strings,
+    )
+    .await
 }
 
 #[tauri::command]
@@ -244,8 +307,7 @@ pub fn list_recents(state: State<'_, AppState>) -> Result<Vec<RecentEntryDto>, S
 
 #[tauri::command]
 pub fn take_pending_open_paths(state: State<'_, AppState>) -> Result<Vec<String>, String> {
-    let mut guard = state.pending_open_paths.lock().unwrap();
-    Ok(std::mem::take(&mut *guard))
+    Ok(state.pending_open_paths.lock().unwrap().subscribe())
 }
 
 #[tauri::command]
@@ -440,13 +502,107 @@ pub fn init_state(app: &AppHandle) -> AppState {
         sessions: Arc::new(FileSessionStore::new(backups)),
         recovery: Arc::new(RecoveryStore::new(recovery_root)),
         recents: Arc::new(RecentsStore::new(base)),
-        pending_open_paths: Mutex::new(vec![]),
+        pending_open_paths: Mutex::default(),
     }
 }
 
 #[cfg(test)]
 mod handoff_tests {
     use super::*;
+
+    #[test]
+    fn cold_opens_wait_for_the_listener_in_each_main_window() {
+        let mut opens = EditorOpens::default();
+        for path in ["a.docx", "b.pdf", "a.docx", "c.md"] {
+            assert!(opens.queue_until_listening(Path::new(path)));
+        }
+        assert_eq!(opens.subscribe(), ["a.docx", "b.pdf", "c.md"]);
+        assert!(!opens.queue_until_listening(Path::new("live.md")));
+        assert!(opens.subscribe().is_empty());
+        opens.disconnect();
+        assert!(opens.queue_until_listening(Path::new("new.docx")));
+        assert_eq!(opens.subscribe(), ["new.docx"]);
+    }
+
+    #[test]
+    fn editor_opens_return_only_committed_writable_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = FileSessionStore::new(dir.path().join("backups"));
+        let recents = RecentsStore::new(dir.path().join("data"));
+        let mut paths = Vec::new();
+        let mut previews = Vec::new();
+        for name in ["a.md", "b.pdf"] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, b"original").unwrap();
+            paths.push(path.to_string_lossy().into_owned());
+            previews.push(sessions.open_preview(path).unwrap().file_id);
+        }
+        let opened = tauri::async_runtime::block_on(register_paths_impl(
+            |id| {
+                let next = sessions.reserve_editor(id).unwrap();
+                assert_eq!(sessions.read_bytes(&next).unwrap(), b"original");
+                sessions.finish_editor(id, &next, true).unwrap();
+                let (reply, result) = tauri::async_runtime::channel(1);
+                reply.try_send(true).unwrap();
+                Ok((next, result))
+            },
+            true,
+            &sessions,
+            &recents,
+            paths,
+        ))
+        .unwrap();
+        assert_eq!(opened.len(), 2);
+        for (dto, old) in opened.iter().zip(previews) {
+            assert!(sessions.peek_meta(&old).is_err());
+            assert!(write_allowed("main", &sessions, Some(&dto.file_id)));
+            let generation = sessions.bump_edit_generation(&dto.file_id).unwrap();
+            assert!(
+                sessions
+                    .save(&dto.file_id, b"updated".to_vec(), generation)
+                    .unwrap()
+                    .ok
+            );
+            assert_eq!(sessions.read_bytes(&dto.file_id).unwrap(), b"updated");
+        }
+    }
+
+    #[test]
+    fn refused_transfer_and_recovery_leave_preview_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = FileSessionStore::new(dir.path().join("backups"));
+        let recents = RecentsStore::new(dir.path().join("data"));
+        let path = dir.path().join("active.md");
+        std::fs::write(&path, b"original").unwrap();
+        let preview = sessions.open_preview(path.clone()).unwrap().file_id;
+        for allow in [false, true] {
+            let result = tauri::async_runtime::block_on(register_paths_impl(
+                |id| {
+                    assert!(allow);
+                    let next = sessions.reserve_editor(id).unwrap();
+                    sessions.finish_editor(id, &next, false).unwrap();
+                    let (reply, result) = tauri::async_runtime::channel(1);
+                    reply.try_send(false).unwrap();
+                    Ok((next, result))
+                },
+                allow,
+                &sessions,
+                &recents,
+                vec![path.to_string_lossy().into_owned()],
+            ));
+            assert_eq!(
+                result.unwrap_err(),
+                if allow {
+                    "handoff failed"
+                } else {
+                    "preview active"
+                }
+            );
+            assert!(sessions.is_read_only(&preview).unwrap());
+            assert_eq!(sessions.read_bytes(&preview).unwrap(), b"original");
+            assert!(recents.list().unwrap().is_empty());
+        }
+    }
 
     #[test]
     fn writes_fail_closed_for_preview_pending_cancelled_and_expired_ids() {

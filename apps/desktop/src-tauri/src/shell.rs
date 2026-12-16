@@ -530,13 +530,47 @@ fn focus_existing_preview(app: &AppHandle, path: &Path) {
     open_preview_window(app, path.to_path_buf(), PreviewStart::Normal);
 }
 
+// A preview can navigate, so resolve the current owner instead of deriving
+// its window label from the first document it displayed.
+pub(crate) fn transfer_preview(
+    app: &AppHandle,
+    preview: &str,
+) -> Result<(String, tauri::async_runtime::Receiver<bool>), &'static str> {
+    let state = app
+        .try_state::<Arc<ShellState>>()
+        .ok_or("no preview shell")?;
+    let label = state
+        .inner
+        .lock()
+        .unwrap()
+        .slots
+        .iter()
+        .find(|(_, slot)| reader::owns(slot, preview))
+        .map(|(label, _)| label.clone())
+        .ok_or("preview unavailable")?;
+    handoff::begin(app, &label, preview)
+}
+
+fn deliver_editor(app: &AppHandle, path: &Path, file_id: String, reason: &str) -> bool {
+    let sessions = app.state::<AppState>();
+    let queued = sessions
+        .pending_open_paths
+        .lock()
+        .unwrap()
+        .queue_until_listening(path);
+    let _ = create_main(app, reason);
+    if !queued {
+        let _ = app.emit_to("main", "editor-focus", file_id);
+    }
+    !queued
+}
+
 fn focus_editor(app: &AppHandle, path: &Path) {
     let sessions = app.state::<AppState>();
     let Some(file_id) = sessions.sessions.find_id_for_path(path) else {
         return;
     };
-    let _ = create_main(app, "focus");
-    let _ = app.emit_to("main", "editor-focus", file_id);
+    deliver_editor(app, path, file_id, "focus");
     shell_log("editor_focus");
 }
 
@@ -546,17 +580,14 @@ fn open_in_main(app: &AppHandle, path: PathBuf) {
         shell_log("editor_open_failed");
         return;
     };
-    if app.get_webview_window("main").is_some() {
-        let _ = sessions.recents.add(&path);
-        let _ = app.emit_to("main", "editor-focus", dto.file_id);
-    } else {
-        sessions
-            .pending_open_paths
-            .lock()
-            .unwrap()
-            .push(path.to_string_lossy().into_owned());
+    if !matches!(sessions.sessions.is_read_only(&dto.file_id), Ok(false)) {
+        focus_existing_preview(app, &path);
+        return;
     }
-    let _ = create_main(app, "edit");
+    if deliver_editor(app, &path, dto.file_id, "edit") {
+        // Queued paths enter recents when the main window registers them.
+        let _ = sessions.recents.add(&path);
+    }
 }
 
 pub fn note_exit(code_some: bool, window_count: usize) {
@@ -620,6 +651,13 @@ pub fn note_signal(app: &AppHandle, label: &str, kind: &str) {
 
 pub fn forget_window(app: &AppHandle, label: &str) {
     if let Some(state) = app.try_state::<Arc<ShellState>>() {
+        if label == "main" {
+            app.state::<AppState>()
+                .pending_open_paths
+                .lock()
+                .unwrap()
+                .disconnect();
+        }
         handoff::cancel_window(app, label);
         let mut inner = state.inner.lock().unwrap();
         inner.book.forget(label);
@@ -746,7 +784,7 @@ pub async fn open_in_editor(
         shell_log("handoff_rejected_anchor");
         return Err("anchor out of range".to_string());
     }
-    let mut result = handoff::begin(&app, window.label(), &file_id)?;
+    let (_, mut result) = handoff::begin(&app, window.label(), &file_id)?;
     match result.recv().await {
         Some(true) => Ok(()),
         _ => Err("handoff failed".into()),

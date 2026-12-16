@@ -76,7 +76,7 @@ pub(super) fn begin(
     app: &AppHandle,
     label: &str,
     preview: &str,
-) -> Result<Receiver<bool>, &'static str> {
+) -> Result<(String, Receiver<bool>), &'static str> {
     let state = shell(app);
     let sessions = app.state::<AppState>();
     let (id, result) = state
@@ -91,13 +91,14 @@ pub(super) fn begin(
     // This event is just a wakeup. Startup also drains the queue after subscribing.
     let _ = app.emit_to("main", "editor-handoff", ());
     let app = app.clone();
+    let editor = id.clone();
     std::thread::spawn(move || {
         std::thread::sleep(HANDOFF_TIMEOUT);
         if finish(&app, &id, false).is_some() {
             shell_log("handoff_timeout");
         }
     });
-    Ok(result)
+    Ok((editor, result))
 }
 
 pub(super) fn finish(app: &AppHandle, editor: &str, success: bool) -> Option<bool> {

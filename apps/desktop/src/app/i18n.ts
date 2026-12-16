@@ -132,6 +132,8 @@ const messages = {
     recentEmptyStart: "还没有最近文件。可以打开，或新建一份。",
     unsupportedFormat: "不支持该格式。只能打开 Markdown、DOCX 和 PDF：",
     unsupportedBadge: "不支持",
+    openFailed: "未能打开文件，请稍后重试。",
+    recoveryPreview: "请先关闭这个文件的预览窗口，再重试恢复。快照已保留。",
     createFailed: "没有创建文件。",
     shortcutNewMarkdown: "新建 Markdown",
     shortcutNewDocx: "新建 DOCX 文档",
@@ -345,6 +347,8 @@ const messages = {
     unsupportedFormat:
       "This format is not supported. Only Markdown, DOCX, and PDF can be opened:",
     unsupportedBadge: "Unsupported",
+    openFailed: "Could not open the file. Please try again.",
+    recoveryPreview: "Close the preview of this file and retry. The snapshot was kept.",
     createFailed: "The file was not created.",
     shortcutNewMarkdown: "New Markdown",
     shortcutNewDocx: "New DOCX document",

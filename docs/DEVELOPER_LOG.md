@@ -4,6 +4,13 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ---
 
+## 2026-12-16 — PR #1 审查与主窗口打开文件回归
+
+- 复用当前预览所持文件的交接流程，主窗口打开同一路径时等待可写会话。拒绝、取消或超时不会返回只读 ID。若在恢复快照时遇到预览占用，提示关闭预览后重试。未扩大预览权限，未改保存和冲突规则。
+- 主窗口开始监听前，所有待编辑文件进入同一队列。取走队列的同时切换到实时事件，窗口销毁后重新排队。新增 3 项 Rust 回归，覆盖 Markdown 和 PDF 交接后保存、拒绝和恢复分支、多文件排队与窗口重建。
+- 独立 arm64 debug 包使用单独标识、空文件关联和临时前端验收脚本。第一次脚本查询了旧标签组件，修正选择器后复测。冷启动同时打开两份合成 DOCX 和一份 Markdown，两份 DOCX 均出现在主窗口，Markdown 进入预览。从主窗口最近文件选中 Markdown，确认交接后关闭预览、共 3 个标签。输入并触发 ⌘S，状态从 dirty 变为已保存，回读确认新增文字，两份 DOCX 的 SHA-256 均未变化。未替换正式安装。
+- 桌面端 `pnpm typecheck`、`pnpm lint`、`pnpm test`（258 项）、`pnpm build:vite`、`pnpm check:chunks` 均通过，保留既有 Fast Refresh 警告。预览静态入口 gzip 69,840 B。`cargo test --offline --locked` 通过 77 项，另以 `system_catalog_roundtrip -- --ignored` 单独通过 2 项 macOS 查询测试。`cargo clippy --offline --locked --all-targets -- -D warnings` 通过。此次未在真实 GUI 重测 PDF 批注、Windows 或 Intel Mac。
+
 ## 2026-12-16 — 预览模式第一期完成 macOS 验收
 
 用户确认第一期完结。版本 `0.2.3-beta`，最低 macOS 15.0。验收环境为 Apple M1、macOS 15.8.4 arm64。已在本机安装，Developer ID 签名与公证继续暂缓。见[发布核验](./RELEASE_macOS.md)和[原生性能对照](./PREVIEW_RELEASE_BASELINE.md)。

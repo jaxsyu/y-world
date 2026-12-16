@@ -321,9 +321,11 @@ export function AppShell() {
       if (!supported.length) {
         return;
       }
-      const opened = await registerPaths(supported);
-      if (opened.length) {
-        addOpened(opened);
+      try {
+        const opened = await registerPaths(supported, true);
+        if (opened.length) addOpened(opened);
+      } catch {
+        setNotice(t(locale, "openFailed"));
       }
       await refreshRecents();
     },
@@ -331,12 +333,16 @@ export function AppShell() {
   );
 
   const openPicker = useCallback(async () => {
-    const opened = await pickOpenFiles();
-    if (opened.length) {
-      addOpened(opened);
-      await refreshRecents();
+    try {
+      const opened = await pickOpenFiles();
+      if (opened.length) {
+        addOpened(opened);
+        await refreshRecents();
+      }
+    } catch {
+      setNotice(t(locale, "openFailed"));
     }
-  }, [addOpened, refreshRecents]);
+  }, [addOpened, locale, refreshRecents]);
 
   const createMarkdown = useCallback(async () => {
     const path = await pickSavePath("未命名.md", "md");
@@ -422,8 +428,21 @@ export function AppShell() {
     };
   }, [openPaths]);
 
+  const openPathsRef = useRef(openPaths);
+  openPathsRef.current = openPaths;
   useEffect(() => {
+    let stopped = false;
+    let unlisten: (() => void) | undefined;
     void (async () => {
+      // Rust switches from queuing to live events when we take the pending
+      // paths. Subscribe first and keep this listener across locale changes.
+      const stop = await listen<string>(
+        "editor-focus",
+        ({ payload }) => void focusEditor(payload).catch(() => {}),
+        { target: "main" },
+      );
+      if (stopped) return stop();
+      unlisten = stop;
       if (previewSpikeShell()) {
         try {
           const fileId = await takeEditorHandoff();
@@ -438,7 +457,7 @@ export function AppShell() {
       }
       const pending = await takePendingOpenPaths();
       if (pending.length) {
-        await openPaths(pending);
+        await openPathsRef.current(pending);
       }
       const snapshots = await listRecoverySnapshots();
       if (snapshots.length > 0) {
@@ -446,7 +465,11 @@ export function AppShell() {
       }
       await refreshRecents();
     })();
-  }, [addOpened, openPaths, refreshRecents]);
+    return () => {
+      stopped = true;
+      unlisten?.();
+    };
+  }, [addOpened, refreshRecents]);
 
   const finishCloseTab = async (fileId: string) => {
     closeTab(fileId);
@@ -962,7 +985,6 @@ export function AppShell() {
   useEffect(() => {
     let unlistenQuit: (() => void) | undefined;
     let unlistenHandoff: (() => void) | undefined;
-    let unlistenFocus: (() => void) | undefined;
     let cancelledQuit = false;
     let unlistenCancel: (() => void) | undefined;
     const target = { target: "main" };
@@ -985,16 +1007,6 @@ export function AppShell() {
         await handoff.wake();
       })();
     }
-    void listen<string>(
-      "editor-focus",
-      ({ payload }) => {
-        void focusEditor(payload).catch(() => {});
-      },
-      target,
-    ).then((fn) => {
-      if (cancelledQuit) return fn();
-      unlistenFocus = fn;
-    });
     void listen("app-quit-requested", () => {
       requestAppQuitRef.current();
     }).then((fn) => {
@@ -1008,7 +1020,6 @@ export function AppShell() {
       cancelledQuit = true;
       unlistenQuit?.();
       unlistenHandoff?.();
-      unlistenFocus?.();
       unlistenCancel?.();
     };
   }, [handoff]);
