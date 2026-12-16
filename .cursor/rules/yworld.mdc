@@ -1,32 +1,8 @@
 ---
-description: Yworld product goals, stack, and safety constraints
+description: Yworld 技术栈、文件安全与预览权限
 alwaysApply: true
 ---
 
-# Yworld
+请先阅读并遵守[仓库根目录的开发规范](../../AGENTS.md)。本文件仅作为入口，所有规则统一在根目录维护。
 
-Local-first desktop document app (macOS/Windows). **Priority:** file safety > fidelity > UX > features > AI.
-
-Workflow, risk tiers, stop conditions, and report format: see `workflow.mdc`.
-
-## Stack
-
-- Tauri 2, React + TypeScript (strict), Vite, Zustand
-- Engines: Milkdown Crepe + CodeMirror 6 (Markdown), SuperDoc (DOCX), EmbedPDF (PDF)
-- Rust: file I/O, fingerprints, atomic save, recovery — frontend uses opaque `fileId` only
-
-## Layout
-
-- `apps/desktop/src/app`, `components`, `features/{markdown,docx,pdf}`, `core`, `services`
-- `apps/desktop/src-tauri/src/commands`, `file_service`, `recovery`
-
-## Rules
-
-- Do not swap the core stack. Adding dependencies needs confirmation first (see `workflow.mdc`).
-- Never silently overwrite external file changes; use atomic save (temp file + replace), never delete-then-rename.
-- Do not mark unverified DOCX/PDF edit capabilities as supported.
-- No document bodies, API keys, or full local paths in logs.
-- Tests use `fixtures/` and temp dirs only; never real user documents.
-- Asset protocol file grants are application-wide. Allowing a file for one window lets other windows read that asset URL. Do not use `allow_file` to isolate a preview window.
-- Keep preview Markdown parsing and outline rules independent of UI libraries. Convert rejected HTML to visible source before remark-rehype. See docs/PREVIEW_PARSE_DIFF.md.
-- Run the preview entry graph and size check with the Vite build. Keep navigation history in Rust and revoke window image tokens on document changes. Prompt decisions are limited to the current system-open session.
+@AGENTS.md

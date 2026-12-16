@@ -66,7 +66,7 @@ Spike 使用叠加配置 `tauri.spike.conf.json`，主窗口 `create: false`。�
 
 ## Asset 与自定义协议
 
-窗口 `pa` 对一个临时文件调用 `allow_file`。窗口 `pa` 和 `pb` 请求同一个 asset URL，两边都是 `status-200`。授权是应用级的。这条约束已写入 `.cursor/rules/yworld.mdc`。编辑器现有的 `resolve_markdown_asset` 没有改。
+窗口 `pa` 对一个临时文件调用 `allow_file`。窗口 `pa` 和 `pb` 请求同一个 asset URL，两边都是 `status-200`。授权是应用级的。这条约束现由 [AGENTS.md](../AGENTS.md#预览模式) 维护。编辑器现有的 `resolve_markdown_asset` 没有改。
 
 自定义协议 `ywasset` 使用 Tauri 已有的 `register_uri_scheme_protocol`。第一次两边都是 `fetch-failed`：响应没有 `Access-Control-Allow-Origin`，页面上的 `fetch` 读不到状态码。补上 `*` 之后重测：`pa` 为 `status-200`，`pb` 为 `status-403`。隔离要靠按窗口核对的协议，不能靠 `allow_file`。
 

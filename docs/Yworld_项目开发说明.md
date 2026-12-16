@@ -1,6 +1,6 @@
 # Yworld 项目开发说明
 
-> 本文档是 Yworld 的产品范围、技术约束和开发目标。开发者与 Cursor AI 均应以本文档为准；未明确的实现细节先采用最简单、可测试的方案，不自行扩大范围。
+> 本文档定义 Yworld 的产品范围、技术约束和验收标准。开发者与编程助手共同遵循仓库根目录的 [AGENTS.md](../AGENTS.md)。未明确的实现细节先采用最简单、可测试的方案，不自行扩大范围。
 
 ## 1. 项目目标
 
@@ -151,25 +151,26 @@ Rust 文件服务
 采用单仓库、单个 Tauri 应用，先按功能模块组织代码，不为追求抽象提前拆分多个 npm package 或 Rust crate。
 
 ```text
-src/
-  app/                 # 应用入口、路由、全局状态
-  components/          # 通用 UI 组件
-  features/
-    markdown/          # Markdown 编辑功能
-    docx/              # DOCX 功能
-    pdf/               # PDF 功能
-  core/                # 文档会话、引擎接口、状态管理
-  services/            # 前端 IPC 封装
-src-tauri/src/
-  commands/            # Tauri commands
-  file_service/        # 文件读写、指纹、原子保存
-  recovery/            # 快照与恢复
-  lib.rs
-  main.rs
-tests/                 # 单元、集成和 E2E 测试
-fixtures/              # 可公开分发的小型测试文件
-docs/                  # 必要的架构决策与测试说明
-.cursor/rules/         # Cursor 项目规则
+AGENTS.md              # 全仓库通用开发规范
+.cursor/rules/         # Cursor 入口，仅引用根目录 AGENTS.md
+apps/desktop/
+  src/
+    app/               # 应用入口、路由、全局状态
+    components/        # 通用 UI 组件
+    features/          # Markdown、DOCX、PDF 编辑引擎
+    preview/           # 独立只读预览
+    core/              # 文档会话、引擎接口、状态管理
+    services/          # 前端 IPC 封装
+  src-tauri/src/
+    commands/          # Tauri 命令
+    file_service/      # 文件读写、指纹、原子保存
+    recovery/          # 快照与恢复
+    shell/             # 窗口、打开路由和预览交接
+  e2e/                 # Playwright 端到端测试
+tests/                 # 本地兼容性样本，不入库
+fixtures/              # 专用测试样本
+docs/                  # 产品说明、架构决策与验收记录
+target/                # Cargo 工作区共享构建目录，不入库
 ```
 
 只有当模块确实需要独立复用、独立构建或独立测试时，才拆分 package 或 crate。
@@ -314,64 +315,30 @@ macOS 和 Windows 必须分别测试替换已有文件、权限不足、磁盘�
 - API Key 存储在系统钥匙串，不进入 WebView 和日志。
 - 安全提示必须准确描述实际支持范围，不宣称未经验证的沙箱能力。
 
-## 8. Cursor AI 开发规范
+## 8. 开发规范与工具
 
-Cursor 用于代码实现和辅助分析；项目规则、测试和人工审查用于约束生成结果。
+### 规范入口
 
-### 项目规则
+仓库根目录的 [AGENTS.md](../AGENTS.md) 统一维护开发流程、风险分档、改动前确认、文件安全、测试命令和交付要求。使用任何编辑器或编程助手都遵循同一份规范。工具未自动加载时，开始工作前手动阅读。
 
-在 `.cursor/rules/` 中维护项目规则，至少包含：
+本文档说明产品行为和验收标准。修改开发流程时更新 `AGENTS.md`，修改产品行为时同步更新本文档和相关测试。`.cursor/rules/` 仅提供兼容入口，无需复制规则正文。
 
-- 项目目标、技术栈和目录职责。
-- TypeScript、React 和 Rust 编码规范。
-- 文件保存、恢复、权限和文档保真约束。
-- 测试要求及禁止事项。
+### 构建与测试
 
-### 每项开发任务的执行流程
+日常开发、测试和打包复用 Cargo 工作区的 `target/`，调试和发布产物各在对应子目录。测试包、独立偏好和可写样本按任务隔离，验收后及时清理。例外构建、失败现场保留和清理边界见 [AGENTS.md 的构建目录与临时产物](../AGENTS.md#构建目录与临时产物)。
 
-1. 先阅读本说明及涉及模块的代码。
-2. 先给出简短计划：目标、涉及文件、实现步骤和测试方式。
-3. 只实现当前任务，不顺手重构无关模块。
-4. 为新增逻辑补充测试。
-5. 运行相关检查；涉及公共接口或文件服务时运行完整测试。
-6. 汇报修改文件、实现内容、执行过的命令、测试结果和未解决风险。
-
-### Cursor 必须遵守
-
-- 不擅自更换核心技术栈或增加依赖。
-- 不绕过类型检查、lint、测试或安全限制。
-- 不虚报测试结果；未执行的测试必须明确说明。
-- 不把未验证的 DOCX/PDF 能力标记为已支持。
-- 不修改真实用户文档作为测试；使用专用测试样本。
-- 修改文件保存、序列化、权限或 IPC 代码前，先说明影响范围和测试方案。
-- 优先采用简单、局部、可回滚的实现，避免过早抽象和过度封装。
+在仓库根目录按[验证、记录与交付](../AGENTS.md#验证记录与交付)选择命令。涉及公共接口或文件服务时运行完整测试。具体场景见第 9 节。
 
 ### 开发工具
 
-| 工具/扩展 | 建议 | 用途 |
-|---|---|---|
-| Git | 必需 | 版本控制；每个可验证任务单独提交 |
-| Node.js LTS、pnpm | 必需 | 前端开发与依赖管理；版本写入项目配置 |
-| Rust stable、Tauri CLI | 必需 | Rust 后端和桌面构建；CLI 作为项目开发依赖 |
-| rust-analyzer 扩展 | 推荐安装 | Rust 补全、跳转、诊断和重构 |
-| ESLint 扩展 | 推荐安装 | 在 Cursor 中显示项目 lint 诊断；ESLint 本身作为项目开发依赖 |
-| Prettier 扩展 | 推荐安装 | 编辑器内格式化；Prettier 本身作为项目开发依赖 |
-| Tauri 扩展 | 可选 | 提供配置补全等便利，不是构建或运行项目的必要条件 |
+| 工具 | 用途 |
+|---|---|
+| Git | 版本控制与差异审查 |
+| Node.js、pnpm | 前端开发与依赖管理，版本见 `.nvmrc` 和根目录 `package.json` |
+| Rust、Tauri CLI | Rust 工具链版本见 `rust-toolchain.toml`，Tauri CLI 使用桌面项目的开发依赖 |
+| rust-analyzer、ESLint、Prettier、Tauri 编辑器扩展 | 按需安装，提供代码诊断、格式化或配置补全 |
 
-ESLint 和 Prettier 的规则必须保存在项目中，并通过命令行和 CI 执行；不能只依赖 Cursor 个人设置。
-
-### 项目检查命令
-
-项目应提供并保持以下命令可用：
-
-```bash
-pnpm lint
-pnpm typecheck
-pnpm test
-pnpm build
-cargo test
-cargo clippy
-```
+ESLint 和 Prettier 的规则保存在仓库中。命令行和 CI 应使用同一套项目配置，编辑器个人设置不能替代项目检查。
 
 ## 9. 测试与验收
 

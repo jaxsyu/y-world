@@ -4,6 +4,13 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ---
 
+## 2026-12-16 — 统一开发规范与构建目录
+
+- 低风险文档变更。将两份 Cursor 规则合并至根目录 [AGENTS.md](../AGENTS.md)，原文件保留为常驻引用入口。同步更新项目开发说明和预览文档。未修改应用、依赖或构建配置。
+- 此前分阶段指定不同的 `CARGO_TARGET_DIR`，仅 17 个临时调试目录就占约 63 GB。今后日常构建复用工作区 `target/`，按任务隔离测试包、配置和样本，验收后按清单清理。独立构建须记录原因，并在任务结束时回收。
+- 从根目录、`apps/desktop`、`apps/desktop/src-tauri` 分别执行 `cargo metadata --locked --offline --no-deps --format-version 1`，三处均返回根目录 `target/`。未触发编译。两份规则的引用路径已静态核对，未启动 Cursor 验证自动加载。
+- `pnpm lint`（保留 1 条既有 Fast Refresh 警告）、`pnpm typecheck`、`pnpm test`（258 项）与 `git diff --check` 通过。仅修改文档和规则，未运行打包、Rust 测试或 Clippy。
+
 ## 2026-12-16 — PR #1 审查与主窗口打开文件回归
 
 - 复用当前预览所持文件的交接流程，主窗口打开同一路径时等待可写会话。拒绝、取消或超时不会返回只读 ID。若在恢复快照时遇到预览占用，提示关闭预览后重试。未扩大预览权限，未改保存和冲突规则。
