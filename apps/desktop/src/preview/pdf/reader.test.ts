@@ -31,6 +31,7 @@ function setup() {
     }),
   }));
   vi.stubGlobal("ImageData", class {});
+  const list = vi.fn();
   const doc = {
     signatures: {
       list: vi.fn(() => ({
@@ -54,7 +55,7 @@ function setup() {
         pageCount: 2,
       }),
     },
-    page: vi.fn(() => ({ render: { raw } })),
+    page: vi.fn(() => ({ render: { raw }, annotations: { list } })),
     close: vi.fn(),
   };
   const engine = {
@@ -64,7 +65,7 @@ function setup() {
   vi.mocked(localEngine).mockReturnValue(
     engine as unknown as ReturnType<typeof localEngine>,
   );
-  return { engine, doc, terminate, raw };
+  return { engine, doc, terminate, raw, list };
 }
 
 it("opens with read scopes and retains the worker until navigation", async () => {
@@ -81,20 +82,13 @@ it("opens with read scopes and retains the worker until navigation", async () =>
         "doc.text.select",
         "doc.text.search",
         "doc.text.copy",
+        "doc.annotate.read",
         "doc.forms.read",
       ],
     },
   );
   expect(result?.ratios).toEqual([2]);
   expect(raw).not.toHaveBeenCalled();
-  await result?.render(0, 800, controller.signal);
-  expect(doc.page).toHaveBeenCalledWith("one");
-  expect(raw).toHaveBeenCalledWith({
-    viewport: { kind: "width", width: 800 },
-    rotation: 90,
-    includeAnnotations: false,
-    includeFormFields: false,
-  });
   expect(doc.close).not.toHaveBeenCalled();
   controller.abort();
   await vi.waitFor(() => expect(terminate).toHaveBeenCalledOnce());
@@ -102,6 +96,25 @@ it("opens with read scopes and retains the worker until navigation", async () =>
   expect(engine.destroy).toHaveBeenCalledOnce();
   expect(terminate).toHaveBeenCalledOnce();
 });
+
+it.each([800, 106])(
+  "paints visible annotations and fields in a single %i px raster",
+  async (width) => {
+    const { doc, raw } = setup();
+    const controller = new AbortController();
+    const reader = await openReader(new ArrayBuffer(5), controller.signal);
+    await reader?.render(0, width, controller.signal);
+    expect(doc.page).toHaveBeenCalledWith("one");
+    expect(raw).toHaveBeenCalledExactlyOnceWith({
+      viewport: { kind: "width", width },
+      rotation: 90,
+      usage: "display",
+      includeAnnotations: true,
+      includeFormFields: true,
+    });
+    controller.abort();
+  },
+);
 
 it("terminates even when WASM initialization fails before transport attachment", async () => {
   const { engine, terminate } = setup();
@@ -265,5 +278,43 @@ it.each([
   const result = await openReader(new ArrayBuffer(1), controller.signal);
   expect(result?.signature).toBe(expected);
   expect(JSON.stringify(result)).not.toContain("private");
+  controller.abort();
+});
+
+it("exposes only the plain body and rotated box of visible standalone notes", async () => {
+  const { list } = setup();
+  const note = {
+    subtype: "text",
+    rect: { x: 128, y: 64, width: 32, height: 32 },
+    contents: "示例\n<em>abc</em>",
+    author: "omitted",
+  };
+  const excluded = [
+    { subtype: "free-text" },
+    { hidden: true },
+    { invisible: true },
+    { noView: true },
+    { opacity: 0 },
+    { reply: {} },
+    { rect: { ...note.rect, x: NaN } },
+    { rect: { ...note.rect, y: -100 } },
+  ];
+  list.mockReturnValue({
+    abortWith: async () => ({
+      annotations: [
+        note,
+        ...excluded.map((change) => ({ ...note, ...change })),
+      ],
+    }),
+  });
+  const controller = new AbortController();
+  const reader = await openReader(new ArrayBuffer(2), controller.signal);
+  expect(list).not.toHaveBeenCalled();
+  expect(await reader?.notes(0, controller.signal)).toEqual([
+    {
+      box: { x: 0.8125, y: 0.125, width: 0.0625, height: 0.03125 },
+      text: note.contents,
+    },
+  ]);
   controller.abort();
 });

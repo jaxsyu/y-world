@@ -99,7 +99,8 @@ export async function openReader(
           "doc.text.select",
           "doc.text.search",
           "doc.text.copy",
-          "doc.forms.read", // Required by signatures.list, no form actions.
+          "doc.annotate.read",
+          "doc.forms.read", // Field appearances and signatures.list only.
         ],
       },
     );
@@ -157,6 +158,42 @@ export async function openReader(
       signature,
       ratios,
       canCopy,
+      async notes(index: number, job: AbortSignal) {
+        signal.throwIfAborted();
+        job.throwIfAborted();
+        const { annotations } = await doc
+          .page(pages[index].ref)
+          .annotations.list()
+          .abortWith(job);
+        job.throwIfAborted();
+        const notes: { box: Box; text: string }[] = [];
+        for (const note of annotations) {
+          // Only expose plain text from visible, standalone sticky notes.
+          if (
+            note.subtype !== "text" ||
+            note.reply ||
+            note.hidden ||
+            note.invisible ||
+            note.noView ||
+            note.opacity === 0
+          )
+            continue;
+          const box = coords(index).box(note);
+          const { x, y, width, height } = box;
+          if (
+            ![x, y, width, height].every(Number.isFinite) ||
+            width <= 0 ||
+            height <= 0 ||
+            x >= 1 ||
+            y >= 1 ||
+            x + width <= 0 ||
+            y + height <= 0
+          )
+            continue;
+          notes.push({ box, text: note.contents ?? "" });
+        }
+        return notes;
+      },
       async geometry(index: number, job: AbortSignal) {
         signal.throwIfAborted();
         job.throwIfAborted();
@@ -208,8 +245,11 @@ export async function openReader(
           .render.raw({
             viewport: { kind: "width", width },
             rotation: page.rotation,
-            includeAnnotations: false,
-            includeFormFields: false,
+            // Paint both layers into the same bitmap, respecting screen
+            // visibility without mounting interactive widgets or actions.
+            usage: "display",
+            includeAnnotations: true,
+            includeFormFields: true,
           })
           .abortWith(job);
         if (raster.stride !== raster.width * 4)

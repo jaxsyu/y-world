@@ -60,7 +60,13 @@
   padding: 3px;
   text-align: center;
 }
-#pdf-layers,
+#pdf-layers {
+  padding: 5px 14px;
+  border-top: 1px solid var(--sidebar-border);
+  color: var(--sidebar-muted);
+  text-align: center;
+  font-size: 12px;
+}
 #pdf-total {
   color: var(--text-muted);
   font-size: 12px;
@@ -70,11 +76,6 @@
 }
 .reading-pdf #reset {
   min-width: 57px;
-}
-@media (max-width: 800px) {
-  #pdf-layers {
-    display: none;
-  }
 }
 @media (max-width: 680px) {
   .reading-pdf header {
@@ -205,4 +206,53 @@
   padding: 7px 14px;
   background: var(--sidebar-chip);
   border-bottom: 1px solid var(--accent);
+}
+.pdf-sheet .pdf-note-trigger {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 0;
+  min-width: 22px;
+  min-height: 22px;
+  max-width: 48px;
+  max-height: 48px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+}
+.pdf-note-trigger:hover:enabled,
+.pdf-note-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  background: transparent;
+}
+.pdf-note-dialog {
+  width: min(400px, 90vw);
+  background: var(--bg-elevated);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 18px;
+  box-shadow: 0 10px 36px #0002;
+}
+.pdf-note-dialog::backdrop {
+  background: #0003;
+}
+.pdf-note-dialog.no-copy {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.pdf-note-dialog p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  max-height: 54vh;
+  line-height: 1.7;
+}
+.pdf-note-dialog > div {
+  display: flex;
+  gap: 6px;
+}
+.pdf-note-dialog button:last-child {
+  margin-left: auto;
+  color: var(--accent-contrast);
+  background: var(--accent);
 }

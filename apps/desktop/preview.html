@@ -45,7 +45,6 @@
           <path d="m12 12 5 5" />
         </svg>
       </button>
-      <span id="pdf-layers" hidden>不含批注和表单</span>
       <div class="zoom">
         <button id="minus" aria-label="缩小">−</button
         ><button id="reset" title="恢复原始大小">100%</button
@@ -105,6 +104,9 @@
           <article></article>
         </div>
       </main>
+    </div>
+    <div id="pdf-layers" role="note" hidden>
+      点击便签图标查看便签正文。部分批注和表单值可能缺失或过时，请用其他应用核对。
     </div>
     <div id="notice" role="status" hidden></div>
     <div id="lightbox" role="dialog" aria-label="图片预览" hidden>

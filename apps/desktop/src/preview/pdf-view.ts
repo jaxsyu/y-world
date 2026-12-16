@@ -1,6 +1,7 @@
 import { layout, pageAt, rasterWidth, reanchor } from "./pdf-layout";
 import type { Hit, Reader } from "./pdf/reader";
 import { mountFind } from "./pdf-find";
+import { loadNotes } from "./pdf-notes";
 import { mountSelection } from "./pdf-selection";
 import { mountThumbs } from "./pdf-thumbs";
 
@@ -10,6 +11,7 @@ type Sheet = {
   paper: HTMLElement;
   canvas?: HTMLCanvasElement;
   pending?: AbortController;
+  notes?: AbortController;
   failed?: boolean;
 };
 
@@ -48,6 +50,7 @@ export function mountPages(
 
   function remove(sheet: Sheet) {
     sheet.pending?.abort();
+    sheet.notes?.abort();
     releaseCanvas(sheet);
     sheet.node.remove();
   }
@@ -83,6 +86,10 @@ export function mountPages(
           sheet.canvas = canvas;
           sheet.paper.replaceChildren(canvas);
           void selection.load(index, sheet.node);
+          if (!sheet.notes) {
+            sheet.notes = new AbortController();
+            void loadNotes(reader, index, sheet.node, sheet.notes.signal);
+          }
           if (first) {
             first = false;
             ready();
@@ -90,6 +97,11 @@ export function mountPages(
         } catch {
           if (signal.aborted || job.signal.aborted) continue;
           releaseCanvas(sheet);
+          sheet.notes?.abort();
+          sheet.notes = undefined;
+          sheet.node
+            .querySelectorAll(".pdf-note-trigger")
+            .forEach((el) => el.remove());
           sheet.failed = true;
           const retry = document.createElement("button");
           retry.textContent = "第 " + (index + 1) + " 页加载失败，重试";

@@ -14,6 +14,7 @@ const reader: Reader = {
   ratios: Array(120).fill(1.25),
   signature: "none" as const,
   canCopy: true,
+  notes: vi.fn(async () => []),
   geometry: vi.fn(),
   copy: vi.fn(),
   render: vi.fn(),
