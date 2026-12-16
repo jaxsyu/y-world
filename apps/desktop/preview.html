@@ -18,6 +18,18 @@
           <path d="M8 3v14M4 7h2m-2 3h2" /></svg
         >大纲
       </button>
+      <button
+        id="pdf-toggle"
+        aria-controls="pdf-thumbs"
+        aria-expanded="false"
+        title="显示或隐藏缩略图"
+        hidden
+      >
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <rect x="2" y="3" width="16" height="14" rx="2" />
+          <path d="M9 3v14M5 7h1m-1 3h1m-1 3h1" /></svg
+        >缩略图
+      </button>
       <button id="back" title="后退" aria-label="后退" disabled>‹</button>
       <button id="forward" title="前进" aria-label="前进" disabled>›</button>
       <div id="pdf-pages" role="group" aria-label="PDF 翻页" hidden>
@@ -82,6 +94,7 @@
     <div id="refresh-warning" role="status" hidden></div>
     <div id="workspace">
       <nav id="outline" aria-label="文档大纲"></nav>
+      <nav id="pdf-thumbs" aria-label="页面缩略图" hidden></nav>
       <main tabindex="-1">
         <div id="page">
           <p id="status" role="status">正在打开…</p>

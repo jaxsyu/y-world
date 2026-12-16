@@ -4,6 +4,14 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ---
 
+## 2026-12-16 — 预览阶段 3C 的 PDF 选字、查找与缩略图通过 macOS 验收
+
+风险档为中。独立阅读器增加选字、查找、复制三项只读能力。核对文件自身复制权限，未知或禁止时不提取选区文字。未改 Tauri 权限、依赖、交接和写入逻辑。
+
+- 支持跨页拖选、双击选词、中文查找、命中定位及按需缩略图。按页查找，最多显示 1000 项，不做 OCR。缩放、旋转和虚拟页面重建后恢复高亮，切换文档取消旧任务。
+- 用户确认 Yworld 3C 独立调试包验收通过。复查 9 个样本的 SHA-256 全部一致，原生日志包含渲染与交接关闭。离线 Chrome 159 与无窗口 WKWebView 模拟 IPC 验证 120 页中文查找、旋转、选区、缩略图及远处跳页，两者的普通与复杂 Markdown 均未请求 PDF 资源。
+- pnpm lint、typecheck、test、build:vite、check:chunks、相关格式和差异检查通过，39 个文件 214 项测试，保留既有 Fast Refresh 警告。Apple M1、macOS 15.8.4 arm64，调试包内 Vite 生产构建取样 1 次，静态 JS 218,507 B，gzip 69,655 B。未重跑 Rust 单测和 Clippy，未测原生性能、release、macOS 12 或 Windows。
+
 ## 2026-12-16 — 预览阶段 3B 的 PDF 连续阅读通过 macOS 验收
 
 风险档为中。只改预览入口、阅读视图、独立阅读器和测试。沿用 3A 权限、构建隔离和交接。

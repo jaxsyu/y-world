@@ -1,6 +1,6 @@
 import { localEngine, resolveDefaultWasmSource } from "@embedpdf/engine";
 import { afterEach, expect, it, vi } from "vitest";
-import { openReader } from "./reader";
+import { openReader, coordinates } from "./reader";
 
 vi.mock("@embedpdf/engine", () => ({
   resolveDefaultWasmSource: vi.fn(async () => ({ wasmUrl: "/local.wasm" })),
@@ -30,7 +30,11 @@ function setup() {
   }));
   vi.stubGlobal("ImageData", class {});
   const doc = {
-    security: { passwordPrompt: { state: "none" } },
+    security: {
+      state: { permissions: { known: true, flags: { copy: true } } },
+      allows: () => true,
+      passwordPrompt: { state: "none" },
+    },
     pages: {
       list: async () => ({
         pages: [
@@ -59,7 +63,15 @@ it("opens with read scopes and retains the worker until navigation", async () =>
   const result = await openReader(bytes, controller.signal);
   expect(engine.open).toHaveBeenCalledWith(
     { kind: "bytes", bytes },
-    { scope: ["doc.open", "doc.render"] },
+    {
+      scope: [
+        "doc.open",
+        "doc.render",
+        "doc.text.select",
+        "doc.text.search",
+        "doc.text.copy",
+      ],
+    },
   );
   expect(result?.ratios).toEqual([2]);
   expect(raw).not.toHaveBeenCalled();
@@ -117,3 +129,35 @@ it("releases a worker even when closing a document stalls", async () => {
     vi.useRealTimers();
   }
 });
+
+it.each([0, 90, 180, 270])(
+  "maps rendered selection boxes back to the same glyph at %i°",
+  (turn) => {
+    const { point, box } = coordinates({ width: 600, height: 720 }, turn);
+    const b = box({ rect: { x: 36, y: 60, width: 54, height: 18 } });
+    const p = point(b.x + b.width / 2, b.y + b.height / 2);
+    expect(p.x).toBeCloseTo(63);
+    expect(p.y).toBeCloseTo(69);
+    expect(b.width).toBeCloseTo(turn % 180 ? 18 / 720 : 54 / 600);
+  },
+);
+
+it.each(["unknown", "restricted", "engine-denied"])(
+  "does not extract text when copy access is %s",
+  async (reason) => {
+    const { doc } = setup();
+    doc.security.state.permissions = {
+      known: reason !== "unknown",
+      flags: { copy: reason !== "restricted" },
+    };
+    doc.security.allows = () => reason !== "engine-denied";
+    const controller = new AbortController();
+    const reader = await openReader(new ArrayBuffer(2), controller.signal);
+    expect(reader?.canCopy).toBe(false);
+    await expect(reader?.copy(0, undefined, controller.signal)).rejects.toThrow(
+      "copy unavailable",
+    );
+    expect(doc.page).not.toHaveBeenCalled();
+    controller.abort();
+  },
+);

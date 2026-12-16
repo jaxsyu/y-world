@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { PdfControls } from "./pdf-view";
 import type { Change } from "./refresh";
 import { passthroughAssetUrl } from "@/features/markdown/markdown-asset-ref";
 import { linkKind, renderMarkdown } from "./render";
@@ -64,9 +65,9 @@ try {
 } catch {
   setZoom(100);
 }
-let pdfZoom: ((step: number) => void) | undefined;
+let pdfControls: PdfControls | undefined;
 function adjustZoom(step: number) {
-  if (pdfZoom) pdfZoom(step);
+  if (pdfControls) pdfControls.zoom(step);
   else setZoom(step ? zoom + step : 100);
 }
 button("minus").onclick = () => adjustZoom(-10);
@@ -76,6 +77,7 @@ button("reset").onclick = () => adjustZoom(0);
 let found = { matches: [] as HTMLElement[][], truncated: false };
 let current = -1;
 function move(delta: number, scroll = true) {
+  if (pdfControls) return pdfControls.find(query.value, delta);
   const { matches, truncated } = found;
   matches[current]?.forEach((m) => m.classList.remove("current"));
   current = matches.length
@@ -92,6 +94,7 @@ function move(delta: number, scroll = true) {
     current + 1 + " / " + matches.length + (truncated ? "+" : "");
 }
 function search() {
+  if (pdfControls) return pdfControls.find(query.value);
   current = -1;
   found = findMatches(article, query.value);
   move(1);
@@ -105,6 +108,7 @@ function updateContent(change: () => void) {
   move(0, false);
 }
 function closeSearch() {
+  pdfControls?.find("");
   clearMatches(article);
   found = { matches: [], truncated: false };
   el("search").hidden = true;
@@ -223,7 +227,7 @@ async function askOnFirstFrame(id: string) {
 function disposePage() {
   closeMenu();
   page.abort();
-  pdfZoom = undefined;
+  pdfControls = undefined;
   el("reset").textContent = zoom + "%";
   content.abort();
   warning("");
@@ -268,7 +272,7 @@ async function showFile(id: string, fragment = "") {
       .then(({ previewPdf }) => {
         if (!signal.aborted)
           return previewPdf(id, article, signal, status, (fn) => {
-            pdfZoom = fn;
+            pdfControls = fn;
           });
       })
       .catch(() => {

@@ -1,5 +1,4 @@
-.reading-pdf #outline-toggle,
-.reading-pdf #find {
+.reading-pdf #outline-toggle {
   display: none;
 }
 .reading-pdf main {
@@ -18,6 +17,9 @@
   position: relative;
 }
 .pdf-sheet {
+  overflow: hidden;
+  -webkit-user-select: none;
+  user-select: none;
   position: absolute;
   left: 0;
   width: 100%;
@@ -77,5 +79,81 @@
 @media (max-width: 680px) {
   .reading-pdf header {
     justify-content: space-between;
+  }
+}
+.pdf-selectable {
+  cursor: text;
+}
+.pdf-match,
+.pdf-selected {
+  position: absolute;
+  pointer-events: none;
+  background: rgb(255 214 45 / 48%);
+}
+.pdf-match.current {
+  background: rgb(255 132 27 / 56%);
+  outline: 1.5px solid #f78223;
+}
+.pdf-selected {
+  background: rgb(71 152 255 / 44%);
+}
+.pdf-native-selection {
+  position: fixed;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  white-space: pre;
+}
+.pdf-selection-status:not(:empty) {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: var(--text);
+  color: var(--bg);
+  pointer-events: none;
+}
+#pdf-toggle[aria-expanded="true"] {
+  background: var(--sidebar-hover);
+}
+#pdf-thumbs {
+  width: 158px;
+  padding: 8px;
+  overflow-anchor: none;
+  font-variant-numeric: tabular-nums;
+}
+#pdf-thumbs > div {
+  position: relative;
+}
+#pdf-thumbs button {
+  position: absolute;
+  display: grid;
+  grid-template-rows: 118px 16px;
+  justify-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 12px;
+}
+#pdf-thumbs canvas {
+  background: white;
+  max-width: 106px;
+  max-height: 118px;
+  box-shadow: 0 2px 6px #0002;
+}
+#pdf-thumbs [aria-current="true"] canvas {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+@media (max-width: 680px) {
+  #pdf-thumbs {
+    position: absolute;
+    z-index: 2;
+    height: 70vh;
+    box-shadow: 0 6px 16px #0002;
   }
 }

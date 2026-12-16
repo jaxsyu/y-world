@@ -6,6 +6,17 @@ import { mountPages } from "./pdf-view";
 let controller: AbortController;
 let host: HTMLElement;
 const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 0));
+const text = {
+  canCopy: true,
+  geometry: vi.fn(async () => ({
+    length: 0,
+    hit: () => null,
+    word: () => null,
+    boxes: () => [],
+  })),
+  copy: vi.fn(),
+  search: vi.fn(),
+};
 const image = { width: 800, height: 1000 } as ImageData;
 
 beforeEach(() => {
@@ -41,7 +52,7 @@ it("cancels the old page, ignores late pixels and releases canvases on navigatio
     );
   const ready = vi.fn();
   mountPages(
-    { ratios: Array(120).fill(1.25), render },
+    { ...text, ratios: Array(120).fill(1.25), render },
     host,
     controller.signal,
     ready,
@@ -70,7 +81,7 @@ it("retries a failed raster without replacing the document or neighbouring page"
     .fn(async () => image)
     .mockRejectedValueOnce(new Error("raster"));
   mountPages(
-    { ratios: [1.25, 1.25], render },
+    { ...text, ratios: [1.25, 1.25], render },
     host,
     controller.signal,
     vi.fn(),

@@ -1,7 +1,48 @@
 import { localEngine, resolveDefaultWasmSource } from "@embedpdf/engine";
 import workerUrl from "@embedpdf/engine/workers/embedpdf-worker.js?url";
 
-// The caller gets only page geometry and rasterization. No document handle,
+type Box = { x: number; y: number; width: number; height: number };
+
+// Engine positions are in unrotated page points. Keep overlays in fractions
+// of the displayed paper so zoom and device scale do not change their shape.
+export function coordinates(
+  size: { width: number; height: number },
+  turn: number,
+) {
+  const { width: w, height: h } = size;
+  return {
+    point(x: number, y: number) {
+      switch (turn) {
+        case 90:
+          return { x: y * w, y: (1 - x) * h };
+        case 180:
+          return { x: (1 - x) * w, y: (1 - y) * h };
+        case 270:
+          return { x: (1 - y) * w, y: x * h };
+        default:
+          return { x: x * w, y: y * h };
+      }
+    },
+    box({ rect }: { rect: Box }) {
+      const x = rect.x / w,
+        y = rect.y / h,
+        width = rect.width / w,
+        height = rect.height / h;
+      switch (turn) {
+        case 90:
+          return { x: 1 - y - height, y: x, width: height, height: width };
+        case 180:
+          return { x: 1 - x - width, y: 1 - y - height, width, height };
+        case 270:
+          return { x: y, y: 1 - x - width, width: height, height: width };
+        default:
+          return { x, y, width, height };
+      }
+    },
+  };
+}
+
+// Expose only read operations to the caller. No document handle,
 // action interpreter, editor plugins or IPC in this independent build.
 export async function openReader(bytes: ArrayBuffer, signal: AbortSignal) {
   const wasm = await resolveDefaultWasmSource({});
@@ -42,7 +83,15 @@ export async function openReader(bytes: ArrayBuffer, signal: AbortSignal) {
   try {
     const doc = await engine.open(
       { kind: "bytes", bytes },
-      { scope: ["doc.open", "doc.render"] },
+      {
+        scope: [
+          "doc.open",
+          "doc.render",
+          "doc.text.select",
+          "doc.text.search",
+          "doc.text.copy",
+        ],
+      },
     );
     signal.throwIfAborted();
     close = () => doc.close();
@@ -61,8 +110,60 @@ export async function openReader(bytes: ArrayBuffer, signal: AbortSignal) {
         throw new Error("invalid page size");
       return ratio;
     });
+    const indices = new Map(pages.map((p, i) => [p.ref.objectNumber, i]));
+    const coords = (i: number) => coordinates(pages[i].size, pages[i].rotation);
+    // Explicit engine scopes do not automatically intersect with /P.
+    // Expanding pdf.permissions would also grant unrelated editing rights.
+    const { permissions } = doc.security.state;
+    const canCopy =
+      permissions.known &&
+      permissions.flags?.copy === true &&
+      doc.security.allows("doc.text.copy");
     return {
       ratios,
+      canCopy,
+      async geometry(index: number, job: AbortSignal) {
+        signal.throwIfAborted();
+        job.throwIfAborted();
+        const layout = await doc
+          .page(pages[index].ref)
+          .text.layout()
+          .abortWith(job);
+        const { point, box } = coords(index);
+        return {
+          length: layout.charCount,
+          hit: (x: number, y: number) => layout.charAt(point(x, y)),
+          word: (at: number) => layout.wordAt(at),
+          boxes: (start: number, count: number) =>
+            layout.segments({ start, count }).map(box),
+        };
+      },
+      async copy(
+        index: number,
+        range: { start: number; count: number } | undefined,
+        job: AbortSignal,
+      ) {
+        signal.throwIfAborted();
+        job.throwIfAborted();
+        if (!canCopy) throw new Error("copy unavailable");
+        const text = doc.page(pages[index].ref).text;
+        return range
+          ? text.slice(range).abortWith(job)
+          : (await text.get().abortWith(job)).text;
+      },
+      async search(text: string, cursor: string | undefined, job: AbortSignal) {
+        signal.throwIfAborted();
+        job.throwIfAborted();
+        const { matches, nextCursor } = await doc.search
+          .query({ text, cursor, limit: { pages: 12, matches: 100 } })
+          .abortWith(job);
+        const hits = matches.map((match) => {
+          const index = indices.get(match.page.objectNumber);
+          if (index === undefined) throw new Error("unknown page");
+          return { index, boxes: match.segments.map(coords(index).box) };
+        });
+        return { hits, nextCursor };
+      },
       async render(index: number, width: number, job: AbortSignal) {
         signal.throwIfAborted();
         job.throwIfAborted();
@@ -90,3 +191,7 @@ export async function openReader(bytes: ArrayBuffer, signal: AbortSignal) {
     throw error;
   }
 }
+
+export type Reader = NonNullable<Awaited<ReturnType<typeof openReader>>>;
+export type Geometry = Awaited<ReturnType<Reader["geometry"]>>;
+export type Hit = Awaited<ReturnType<Reader["search"]>>["hits"][number];

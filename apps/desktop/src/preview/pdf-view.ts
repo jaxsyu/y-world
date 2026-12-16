@@ -1,9 +1,13 @@
 import { layout, pageAt, rasterWidth, reanchor } from "./pdf-layout";
-import type { openReader } from "./pdf/reader";
+import type { Hit, Reader } from "./pdf/reader";
+import { mountFind } from "./pdf-find";
+import { mountSelection } from "./pdf-selection";
+import { mountThumbs } from "./pdf-thumbs";
 
-type Reader = NonNullable<Awaited<ReturnType<typeof openReader>>>;
+export type PdfControls = ReturnType<typeof mountPages>;
 type Sheet = {
   node: HTMLElement;
+  paper: HTMLElement;
   canvas?: HTMLCanvasElement;
   pending?: AbortController;
   failed?: boolean;
@@ -30,10 +34,14 @@ export function mountPages(
   let zoom = 100;
   let current = 0;
   let jumpTop: number | undefined;
+  let target: Hit | undefined;
   let width = main.clientWidth;
   let height = main.clientHeight;
   let view = layout(ratios, width, zoom);
   const sheets = new Map<number, Sheet>();
+  const selection = mountSelection(reader, main, signal);
+  const follow = mountThumbs(reader, jump, signal);
+  const search = mountFind(reader, sheets, reveal, signal);
   let queue: number[] = [];
   let rendering = false;
   let first = true;
@@ -73,7 +81,8 @@ export function mountPages(
           context.putImageData(image, 0, 0);
           releaseCanvas(sheet);
           sheet.canvas = canvas;
-          sheet.node.replaceChildren(canvas);
+          sheet.paper.replaceChildren(canvas);
+          void selection.load(index, sheet.node);
           if (first) {
             first = false;
             ready();
@@ -86,10 +95,10 @@ export function mountPages(
           retry.textContent = "第 " + (index + 1) + " 页加载失败，重试";
           retry.onclick = () => {
             sheet.failed = false;
-            sheet.node.textContent = "正在重试…";
+            sheet.paper.textContent = "正在重试…";
             update();
           };
-          sheet.node.replaceChildren(retry);
+          sheet.paper.replaceChildren(retry);
         } finally {
           clearTimeout(timer);
           sheet.pending = undefined;
@@ -115,6 +124,7 @@ export function mountPages(
     // jump selected even when centering that page is impossible.
     if (jumpTop !== top) {
       jumpTop = undefined;
+      target = undefined;
       current =
         top <= 0
           ? 0
@@ -123,6 +133,7 @@ export function mountPages(
             : pageAt(view, (top + bottom) / 2);
     }
     if (document.activeElement !== number) number.value = String(current + 1);
+    follow(current);
     prev.disabled = current === 0;
     next.disabled = current === count - 1;
     // Keep only the viewport and its immediate neighbours. Replace the
@@ -131,6 +142,7 @@ export function mountPages(
     const high = Math.min(count - 1, end + 1);
     for (const [index, sheet] of sheets) {
       if (index < low || index > high) {
+        selection.remove(index);
         remove(sheet);
         sheets.delete(index);
       }
@@ -145,10 +157,13 @@ export function mountPages(
         node.dataset.page = String(index + 1);
         node.setAttribute("role", "group");
         node.setAttribute("aria-label", "第 " + (index + 1) + " 页");
-        node.textContent = "第 " + (index + 1) + " 页";
+        const paper = document.createElement("div");
+        node.append(paper);
+        paper.textContent = "第 " + (index + 1) + " 页";
         host.append(node);
-        sheet = { node };
+        sheet = { node, paper };
         sheets.set(index, sheet);
+        search.decorate(index);
       }
       sheet.node.style.top = page.top + "px";
       sheet.node.style.height = page.height + "px";
@@ -171,7 +186,11 @@ export function mountPages(
     host.style.width = view.width + "px";
     host.style.height = view.height + "px";
     main.scrollLeft = x * view.width + 16 - width / 2;
-    if (jumpTop !== undefined && pageAt(before, y) !== current) {
+    // A match near the edge may have been clamped to the first/last
+    // viewport. Keep it visible through zoom until the user scrolls away.
+    if (target) {
+      reveal(target);
+    } else if (jumpTop !== undefined && pageAt(before, y) !== current) {
       jump(current);
     } else {
       jumpTop = undefined;
@@ -184,9 +203,25 @@ export function mountPages(
     update();
   }
 
+  function reveal(hit: Hit) {
+    const { index, boxes } = hit;
+    const box = boxes[0];
+    if (!box) return jump(index);
+    target = hit;
+    const page = view.pages[index];
+    current = index;
+    main.scrollTop =
+      page.top + (box.y + box.height / 2) * page.height - main.clientHeight / 2;
+    main.scrollLeft =
+      16 + (box.x + box.width / 2) * view.width - main.clientWidth / 2;
+    jumpTop = main.scrollTop;
+    update();
+  }
+
   function jump(index: number) {
     const page = view.pages[index];
     if (!page) return;
+    target = undefined;
     current = index;
     main.scrollTop =
       page.top - Math.max(18, (main.clientHeight - page.height) / 2);
@@ -205,6 +240,9 @@ export function mountPages(
       host.style.removeProperty("height");
       host.style.removeProperty("width");
       document.body.classList.remove("reading-pdf");
+      button("find").disabled = true;
+      document.getElementById("search")!.hidden = true;
+      (document.getElementById("query") as HTMLInputElement).value = "";
       panel.hidden = layers.hidden = zoomButtons.hidden = true;
       button("minus").disabled = button("plus").disabled = false;
       button("reset").title = "恢复原始大小";
@@ -213,6 +251,7 @@ export function mountPages(
     { once: true },
   );
   document.body.classList.add("reading-pdf");
+  button("find").disabled = false;
   document.getElementById("pdf-total")!.textContent = "/ " + count;
   number.style.width = Math.max(4, String(count).length + 2) + "ch";
   panel.hidden = layers.hidden = zoomButtons.hidden = false;
@@ -244,9 +283,15 @@ export function mountPages(
   main.addEventListener("scroll", update, { signal, passive: true });
   observer.observe(main);
   resize();
-  return (step: number) => {
-    if (signal.aborted) return;
-    zoom = step ? Math.min(250, Math.max(50, zoom + step)) : 100;
-    resize();
+  return {
+    find(text: string, delta?: number) {
+      if (delta === undefined) target = undefined;
+      search.find(text, delta);
+    },
+    zoom(step: number) {
+      if (signal.aborted) return;
+      zoom = step ? Math.min(250, Math.max(50, zoom + step)) : 100;
+      resize();
+    },
   };
 }

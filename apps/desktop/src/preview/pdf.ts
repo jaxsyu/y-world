@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { mountPages } from "./pdf-view";
+import { mountPages, type PdfControls } from "./pdf-view";
 import "./pdf.css";
 
 export async function previewPdf(
@@ -7,7 +7,7 @@ export async function previewPdf(
   host: HTMLElement,
   signal: AbortSignal,
   status: (text: string) => void,
-  controls: (zoom?: (step: number) => void) => void,
+  controls: (controls?: PdfControls) => void,
 ) {
   if (signal.aborted) return;
   const task = new AbortController();
