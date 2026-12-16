@@ -1,0 +1,95 @@
+.diagram-measure {
+  position: fixed;
+  inset: 0 auto auto 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.diagram {
+  margin: 1.2em 0;
+  overflow: hidden;
+  border: 1px solid var(--sidebar-border);
+  border-radius: 10px;
+  background: var(--editor-surface);
+  color: var(--editor-text);
+}
+.diagram figcaption {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: wrap;
+  background: var(--sidebar);
+  padding: 6px 10px;
+  font: 13px system-ui;
+  color: var(--sidebar-muted);
+}
+.diagram figcaption span {
+  flex: 1;
+  padding: 0 4px;
+  min-width: 65px;
+}
+.diagram button {
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color: var(--sidebar-text);
+  min-width: 30px;
+}
+.diagram button:last-child {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+.diagram-viewport {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding: 16px;
+  min-height: 140px;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.diagram-viewport:active {
+  cursor: grabbing;
+}
+.diagram-viewport img {
+  pointer-events: none;
+  transform: var(--diagram-transform);
+  max-height: 62vh;
+  object-fit: contain;
+}
+.diagram pre {
+  margin: 0;
+  padding: 1em;
+  border-radius: 0;
+}
+.diagram-error {
+  color: var(--danger);
+  font:
+    0.85em/1.6 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  max-height: 12em;
+  overflow: auto;
+  padding: 1em;
+}
+.diagram.expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+}
+.diagram.expanded .diagram-viewport {
+  flex: 1;
+  min-height: 0;
+}
+.diagram.expanded img {
+  width: 100%;
+  height: 100%;
+  max-height: calc(100vh - 92px);
+}
+.diagram.expanded pre {
+  flex: 1;
+}

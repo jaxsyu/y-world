@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-perf-record"
+description = "Enables the perf_record command without any pre-configured scope."
+commands.allow = ["perf_record"]
+
+[[permission]]
+identifier = "deny-perf-record"
+description = "Denies the perf_record command without any pre-configured scope."
+commands.deny = ["perf_record"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-take-editor-handoff"
+description = "Enables the take_editor_handoff command without any pre-configured scope."
+commands.allow = ["take_editor_handoff"]
+
+[[permission]]
+identifier = "deny-take-editor-handoff"
+description = "Denies the take_editor_handoff command without any pre-configured scope."
+commands.deny = ["take_editor_handoff"]

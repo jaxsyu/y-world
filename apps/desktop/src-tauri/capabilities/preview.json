@@ -1,0 +1,23 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "preview",
+  "description": "Read-only preview windows",
+  "windows": ["pv*", "pe*"],
+  "permissions": [
+    "allow-read-file-bytes",
+    "allow-get-file-meta",
+    "allow-preview-navigate",
+    "allow-preview-refresh",
+    "allow-preview-list-apps",
+    "allow-preview-open-with",
+    "allow-preview-choose-app",
+    "allow-preview-external",
+    "allow-preview-image",
+    "allow-preview-prompt",
+    "allow-preview-ready",
+    "allow-preview-show",
+    "allow-preview-signal",
+    "allow-open-in-editor",
+    "allow-reveal-in-finder"
+  ]
+}

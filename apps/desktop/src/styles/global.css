@@ -1,49 +1,4 @@
-:root,
-[data-theme="light"] {
-  --bg: #f4f1ea;
-  --bg-elevated: #fbfaf6;
-  --bg-paper: #fbfaf6;
-  --text: #27251f;
-  --text-muted: #77736b;
-  --border: #e8e4dc;
-  --accent: #d6aa6b;
-  --accent-contrast: #2a241b;
-  --danger: #b91c1c;
-  --editor-surface: #fbfaf6;
-  --editor-text: #27251f;
-  --sidebar: #f3efe6;
-  --sidebar-raised: #fbfaf6;
-  --sidebar-active: #e9e0d1;
-  --sidebar-text: #27251f;
-  --sidebar-muted: #6f675c;
-  --sidebar-border: #e0dbd2;
-  --sidebar-hover: rgb(39 37 31 / 0.06);
-  --sidebar-chip: #efe6d6;
-  color-scheme: light;
-}
-
-[data-theme="dark"] {
-  --bg: #1c1b19;
-  --bg-elevated: #262522;
-  --bg-paper: #fbfaf6;
-  --text: #eceae6;
-  --text-muted: #a8a29e;
-  --border: #3f3c39;
-  --accent: #d6aa6b;
-  --accent-contrast: #1c1917;
-  --danger: #fca5a5;
-  --editor-surface: #262522;
-  --editor-text: #eceae6;
-  --sidebar: #211f1b;
-  --sidebar-raised: #292722;
-  --sidebar-active: #3b3429;
-  --sidebar-text: #e6e0d5;
-  --sidebar-muted: #a9a297;
-  --sidebar-border: #37342e;
-  --sidebar-hover: rgb(255 255 255 / 0.055);
-  --sidebar-chip: #39352e;
-  color-scheme: dark;
-}
+@import "./theme.css";
 
 :root {
   --gold: #d6aa6b;
@@ -338,6 +293,11 @@ button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+.pdf-toolbar button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .pdf-toolbar button[aria-pressed="true"] {
@@ -1480,6 +1440,10 @@ button {
 }
 
 .crepe-host .yw-mermaid-viewport {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  padding: 8px;
   overflow: hidden;
   min-height: 160px;
   max-height: 480px;
@@ -1489,15 +1453,155 @@ button {
   background: var(--editor-surface);
 }
 
+.crepe-host .yw-mermaid-viewport.is-selected {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
 .crepe-host .yw-mermaid-stage {
-  transform-origin: 0 0;
-  width: max-content;
+  transform-origin: center;
+  width: 100%;
 }
 
 .crepe-host .yw-mermaid-stage svg {
   display: block;
-  max-width: none;
+  width: 100%;
+  /* Override Mermaid's inline intrinsic width. The viewBox keeps the ratio. */
+  max-width: none !important;
   height: auto;
+  max-height: 460px;
+}
+
+.crepe-host .yw-mermaid-stage svg .edgeLabel rect.background {
+  fill: var(--editor-surface) !important;
+  opacity: 1 !important;
+}
+
+.crepe-host :is(.yw-mermaid-percent, .yw-mermaid-symbol) {
+  display: none;
+}
+
+[data-theme="dark"] .crepe-host .milkdown-code-block:has(.yw-mermaid) {
+  padding: 0;
+  border: 1px solid var(--sidebar-border);
+  border-radius: 10px;
+  background: var(--editor-surface);
+  color: var(--editor-text);
+
+  & > .tools,
+  & .yw-mermaid-toolbar {
+    padding: 6px 10px;
+    gap: 3px;
+    background: var(--sidebar);
+    border-radius: 10px 10px 0 0;
+  }
+
+  & .yw-mermaid {
+    gap: 0;
+  }
+
+  & .yw-mermaid-toolbar {
+    justify-content: flex-end;
+  }
+
+  & :is(.tools, .yw-mermaid-toolbar) button {
+    margin: 0;
+    padding: 4px 9px;
+    min-width: 30px;
+    min-height: 30px;
+    border: 0;
+    border-radius: 7px;
+    opacity: 1;
+    font: 13px system-ui;
+    font-variant-numeric: tabular-nums;
+    color: var(--sidebar-text);
+    background: transparent;
+    white-space: nowrap;
+  }
+
+  & .tools .language-button {
+    text-transform: capitalize;
+    color: var(--sidebar-muted);
+  }
+
+  & .tools .copy-button {
+    order: 1;
+    border: 1px solid var(--border);
+    background: var(--bg-elevated);
+  }
+
+  & :is(.tools, .yw-mermaid-toolbar) button:hover {
+    background: var(--sidebar-hover);
+  }
+
+  & .yw-mermaid-label {
+    display: none;
+  }
+
+  & :is(.yw-mermaid-percent, .yw-mermaid-symbol) {
+    display: inline;
+  }
+
+  & [data-yw-mermaid-action="zoom-out"] {
+    order: -3;
+  }
+
+  & [data-yw-mermaid-action="zoom-reset"] {
+    order: -2;
+  }
+
+  & [data-yw-mermaid-action="zoom-in"] {
+    order: -1;
+  }
+
+  & .yw-mermaid-viewport {
+    border: 0;
+    border-radius: 0 0 10px 10px;
+    padding: 16px;
+  }
+
+  & .yw-mermaid:not(:fullscreen) .yw-mermaid-stage svg {
+    max-height: 448px;
+  }
+
+  & .yw-mermaid-viewport.is-selected {
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+
+  & .yw-mermaid-error {
+    color: var(--danger);
+    padding: 16px;
+  }
+
+  /* Join Crepe's controls and diagram controls only in diagram-only mode. */
+  &:has(> .codemirror-host.hidden):not(:has(:fullscreen)) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 0;
+    background: var(--sidebar);
+
+    & :is(.tools, .preview-panel, .preview, .yw-mermaid) {
+      display: contents;
+    }
+
+    & .tools-button-group {
+      order: 1;
+      padding: 6px 10px 6px 0;
+      margin-left: auto;
+    }
+
+    & .yw-mermaid-toolbar {
+      flex: 1 1 auto;
+      padding-inline: 0;
+    }
+
+    & :is(.yw-mermaid-viewport, .yw-mermaid-error) {
+      order: 2;
+      width: 100%;
+      min-width: 0;
+    }
+  }
 }
 
 .crepe-host .yw-mermaid-error {
@@ -1519,6 +1623,14 @@ button {
 
 .crepe-host .yw-mermaid:fullscreen .yw-mermaid-viewport {
   flex: 1;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  max-height: none;
+}
+
+.crepe-host .yw-mermaid:fullscreen .yw-mermaid-stage,
+.crepe-host .yw-mermaid:fullscreen .yw-mermaid-stage svg {
+  height: 100%;
   max-height: none;
 }
 
@@ -2502,3 +2614,64 @@ button.ws-save {
     padding-left: 16px;
   }
 }
+
+.system-defaults > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+  gap: 12px;
+  font-size: 13px;
+}
+.system-defaults button {
+  font: inherit;
+  background: var(--bg-elevated);
+  color: var(--text);
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.system-defaults button:hover { background: var(--sidebar-hover); }
+.system-defaults button:disabled { opacity: 0.5; cursor: default; }
+.system-defaults small {
+  display: block;
+  color: var(--text-muted);
+  line-height: 1.5;
+  margin: 4px 0 18px;
+}
+
+.open-preferences fieldset {
+  display: flex;
+  gap: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin: 0 0 12px;
+  padding: 8px 10px 10px;
+  font-size: 13px;
+}
+
+.open-preferences legend { font-weight: 600; }
+.open-preferences fieldset > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.open-preferences button {
+  margin: 4px 0 0 21px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.open-preferences label {
+  flex-direction: row;
+  align-items: start;
+  margin: 0;
+  cursor: pointer;
+}
+.open-preferences input { margin: 3px 4px 0 0; accent-color: var(--accent); }
+.open-preferences small { display: block; color: var(--text-muted); margin-top: 3px; }

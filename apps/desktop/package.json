@@ -1,13 +1,13 @@
 {
   "name": "@yworld/desktop",
   "private": true,
-  "version": "0.2.2-beta",
+  "version": "0.2.3-beta",
   "type": "module",
   "scripts": {
     "dev": "tauri dev",
     "dev:vite": "vite",
     "build": "tauri build",
-    "build:vite": "tsc --noEmit && vite build",
+    "build:vite": "tsc --noEmit && vite build && node scripts/check-preview-entry.mjs",
     "preview": "vite preview",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
@@ -15,6 +15,7 @@
     "test:watch": "vitest",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "check:chunks": "node scripts/chunk-graph.mjs --check",
     "e2e": "playwright test"
   },
   "dependencies": {
@@ -34,11 +35,19 @@
     "@tauri-apps/api": "^2.4.0",
     "@tauri-apps/plugin-opener": "^2.2.0",
     "fflate": "^0.8.3",
+    "highlight.js": "11.11.1",
+    "katex": "0.19.1",
     "mermaid": "11.12.2",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-router-dom": "^7.6.0",
+    "rehype-sanitize": "6.0.0",
+    "rehype-stringify": "10.0.1",
+    "remark-gfm": "4.0.1",
+    "remark-parse": "11.0.0",
+    "remark-rehype": "11.1.2",
     "superdoc": "^2.38.0",
+    "unified": "11.0.5",
     "zustand": "^5.0.5"
   },
   "devDependencies": {

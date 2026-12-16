@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { tabNeedsCloseConfirmation } from "@/app/close-tab";
+import {
+  beginAppQuit,
+  continueAppQuit,
+  tabNeedsCloseConfirmation,
+  unsavedCloseIds,
+} from "@/app/close-tab";
 import {
   applyTheme,
   loadThemeMode,
@@ -9,11 +16,14 @@ import {
   type ThemeMode,
 } from "@/app/theme";
 import { loadLocale, saveLocale, t, type Locale } from "@/app/i18n";
+import { connectDock, syncDockTabs } from "@/app/dock";
+import { EditorHandoff, focusEditor } from "@/app/editor-handoff";
 import { useAppStore } from "@/app/store";
 import {
   adoptDiskBaseline,
   blankDocxTemplate,
   closeFileSession,
+  exitApp,
   findOpenSession,
   forgetRecent,
   listRecents,
@@ -21,6 +31,9 @@ import {
   pickOpenFiles,
   pickSavePath,
   registerPaths,
+  takeEditorHandoff,
+  editorReady,
+  getFileMeta,
   takePendingOpenPaths,
   writeBytesToPath,
   type RecentEntryDto,
@@ -51,6 +64,14 @@ import { RecoveryModal } from "./RecoveryModal";
 import { WorkspaceHeader } from "./WorkspaceHeader";
 import { WorkspaceSidebar } from "./WorkspaceSidebar";
 import { MarkdownFormatBar } from "./MarkdownFormatBar";
+
+function previewSpikeShell(): boolean {
+  const flag = (globalThis as { __YWORLD_SPIKE__?: number }).__YWORLD_SPIKE__;
+  return (
+    flag === 1 ||
+    new URLSearchParams(window.location.search).get("ywSpike") === "1"
+  );
+}
 
 const SIDEBAR_KEY = "yworld-sidebar";
 const FILE_SIDEBAR_KEY = "yworld-file-sidebar";
@@ -185,6 +206,16 @@ export function AppShell() {
   const [closeSaveBusy, setCloseSaveBusy] = useState(false);
   const closeSaveBusyRef = useRef(false);
   const pendingCloseIdRef = useRef<string | null>(null);
+  const quittingRef = useRef(false);
+  const quitRemainingRef = useRef<string[]>([]);
+  const exitStartedRef = useRef(false);
+  const requestAppQuitRef = useRef<() => void>(() => {});
+  const requestWindowCloseRef = useRef<() => void>(() => {});
+  const closeIntentRef = useRef<"quit" | "window">("quit");
+  const allowCloseRef = useRef(false);
+  const [loadingId, setLoadingId] = useState<string | null>(null);
+  const [handoff] = useState(() => new EditorHandoff(setLoadingId));
+  useEffect(() => useAppStore.subscribe(handoff.checkActive), [handoff]);
   const bytesGetterRef = useRef<(() => Promise<Uint8Array | null>) | null>(
     null,
   );
@@ -290,9 +321,11 @@ export function AppShell() {
       if (!supported.length) {
         return;
       }
-      const opened = await registerPaths(supported);
-      if (opened.length) {
-        addOpened(opened);
+      try {
+        const opened = await registerPaths(supported, true);
+        if (opened.length) addOpened(opened);
+      } catch {
+        setNotice(t(locale, "openFailed"));
       }
       await refreshRecents();
     },
@@ -300,12 +333,16 @@ export function AppShell() {
   );
 
   const openPicker = useCallback(async () => {
-    const opened = await pickOpenFiles();
-    if (opened.length) {
-      addOpened(opened);
-      await refreshRecents();
+    try {
+      const opened = await pickOpenFiles();
+      if (opened.length) {
+        addOpened(opened);
+        await refreshRecents();
+      }
+    } catch {
+      setNotice(t(locale, "openFailed"));
     }
-  }, [addOpened, refreshRecents]);
+  }, [addOpened, locale, refreshRecents]);
 
   const createMarkdown = useCallback(async () => {
     const path = await pickSavePath("未命名.md", "md");
@@ -335,6 +372,18 @@ export function AppShell() {
       setNotice(t(locale, "createFailed"));
     }
   }, [locale, openPaths]);
+
+  const dockEnabled = navigator.platform.startsWith("Mac") && !previewSpikeShell();
+  const dockIds = useAppStore(
+    useShallow((state) => state.tabs.map((tab) => tab.fileId)),
+  );
+  useEffect(() => {
+    if (dockEnabled) void syncDockTabs(dockIds, locale === "en").catch(() => {});
+  }, [dockEnabled, dockIds, locale]);
+
+  useEffect(() => {
+    if (dockEnabled) return connectDock(createMarkdown);
+  }, [dockEnabled, createMarkdown]);
 
   const registerFormat = useCallback((api: MarkdownFormatApi | null) => {
     setMarkdownFormat(api);
@@ -379,11 +428,36 @@ export function AppShell() {
     };
   }, [openPaths]);
 
+  const openPathsRef = useRef(openPaths);
+  openPathsRef.current = openPaths;
   useEffect(() => {
+    let stopped = false;
+    let unlisten: (() => void) | undefined;
     void (async () => {
+      // Rust switches from queuing to live events when we take the pending
+      // paths. Subscribe first and keep this listener across locale changes.
+      const stop = await listen<string>(
+        "editor-focus",
+        ({ payload }) => void focusEditor(payload).catch(() => {}),
+        { target: "main" },
+      );
+      if (stopped) return stop();
+      unlisten = stop;
+      if (previewSpikeShell()) {
+        try {
+          const fileId = await takeEditorHandoff();
+          if (fileId) {
+            const meta = await getFileMeta(fileId);
+            addOpened([meta]);
+            await editorReady();
+          }
+        } catch {
+          /* Spike commands exist only in the spike process. */
+        }
+      }
       const pending = await takePendingOpenPaths();
       if (pending.length) {
-        await openPaths(pending);
+        await openPathsRef.current(pending);
       }
       const snapshots = await listRecoverySnapshots();
       if (snapshots.length > 0) {
@@ -391,7 +465,11 @@ export function AppShell() {
       }
       await refreshRecents();
     })();
-  }, [openPaths, refreshRecents]);
+    return () => {
+      stopped = true;
+      unlisten?.();
+    };
+  }, [addOpened, refreshRecents]);
 
   const finishCloseTab = async (fileId: string) => {
     closeTab(fileId);
@@ -421,12 +499,131 @@ export function AppShell() {
     await finishCloseTab(fileId);
   };
 
+  const stopQuit = () => {
+    quittingRef.current = false;
+    quitRemainingRef.current = [];
+  };
+
+  const exitAfterSessions = () => {
+    if (exitStartedRef.current) {
+      return;
+    }
+    exitStartedRef.current = true;
+    stopQuit();
+    void (async () => {
+      const ids = useAppStore.getState().tabs.map((tab) => tab.fileId);
+      for (const fileId of ids) {
+        useAppStore.getState().closeTab(fileId);
+        try {
+          await closeFileSession(fileId);
+        } catch {
+          /* session may already be closed */
+        }
+      }
+      try {
+        await exitApp();
+      } catch {
+        exitStartedRef.current = false;
+      }
+    })();
+  };
+
+  const askQuitFile = (fileId: string) => {
+    useAppStore.getState().setActive(fileId);
+    pendingCloseIdRef.current = fileId;
+    setPendingCloseId(fileId);
+    setCloseSaveBusy(false);
+  };
+
+  const finishCloseIntent = () => {
+    if (closeIntentRef.current === "window") {
+      if (exitStartedRef.current) {
+        return;
+      }
+      exitStartedRef.current = true;
+      stopQuit();
+      void (async () => {
+        const ids = useAppStore.getState().tabs.map((tab) => tab.fileId);
+        for (const fileId of ids) {
+          useAppStore.getState().closeTab(fileId);
+          try {
+            await closeFileSession(fileId);
+          } catch {
+            /* session may already be closed */
+          }
+        }
+        allowCloseRef.current = true;
+        try {
+          await getCurrentWindow().destroy();
+        } catch {
+          exitStartedRef.current = false;
+          allowCloseRef.current = false;
+        }
+      })();
+      return;
+    }
+    exitAfterSessions();
+  };
+
+  const advanceQuit = () => {
+    const step = continueAppQuit(quitRemainingRef.current, "confirm");
+    if (step.kind === "ask") {
+      quitRemainingRef.current = step.remaining;
+      askQuitFile(step.fileId);
+      return;
+    }
+    if (step.kind === "exit") {
+      finishCloseIntent();
+    }
+  };
+
+  const requestAppQuit = () => {
+    closeIntentRef.current = "quit";
+    if (quittingRef.current || exitStartedRef.current) {
+      return;
+    }
+    const unsaved = unsavedCloseIds(useAppStore.getState().tabs);
+    const current = pendingCloseIdRef.current;
+    if (current) {
+      quittingRef.current = true;
+      quitRemainingRef.current = unsaved.filter((fileId) => fileId !== current);
+      return;
+    }
+    const step = beginAppQuit(unsaved);
+    if (step.kind !== "ask") {
+      finishCloseIntent();
+      return;
+    }
+    quittingRef.current = true;
+    quitRemainingRef.current = step.remaining;
+    askQuitFile(step.fileId);
+  };
+  requestAppQuitRef.current = requestAppQuit;
+
+  const requestWindowClose = () => {
+    if (quittingRef.current || exitStartedRef.current) {
+      return;
+    }
+    closeIntentRef.current = "window";
+    const unsaved = unsavedCloseIds(useAppStore.getState().tabs);
+    const step = beginAppQuit(unsaved);
+    if (step.kind !== "ask") {
+      finishCloseIntent();
+      return;
+    }
+    quittingRef.current = true;
+    quitRemainingRef.current = step.remaining;
+    askQuitFile(step.fileId);
+  };
+  requestWindowCloseRef.current = requestWindowClose;
+
   const cancelPendingClose = () => {
     if (closeSaveBusyRef.current) {
       return;
     }
     pendingCloseIdRef.current = null;
     setPendingCloseId(null);
+    stopQuit();
   };
 
   const discardPendingClose = () => {
@@ -434,9 +631,15 @@ export function AppShell() {
     if (!fileId || closeSaveBusyRef.current) {
       return;
     }
+    const quitting = quittingRef.current;
     pendingCloseIdRef.current = null;
     setPendingCloseId(null);
-    void finishCloseTab(fileId);
+    void (async () => {
+      await finishCloseTab(fileId);
+      if (quitting) {
+        advanceQuit();
+      }
+    })();
   };
 
   const savePendingClose = () => {
@@ -459,9 +662,13 @@ export function AppShell() {
         .getState()
         .tabs.find((item) => item.fileId === fileId);
       if (saved && tab && !tabNeedsCloseConfirmation(tab)) {
+        const quitting = quittingRef.current;
         pendingCloseIdRef.current = null;
         setPendingCloseId(null);
         await finishCloseTab(fileId);
+        if (quitting) {
+          advanceQuit();
+        }
       }
     })();
   };
@@ -776,6 +983,75 @@ export function AppShell() {
   ]);
 
   useEffect(() => {
+    let unlistenQuit: (() => void) | undefined;
+    let unlistenHandoff: (() => void) | undefined;
+    let cancelledQuit = false;
+    let unlistenCancel: (() => void) | undefined;
+    const target = { target: "main" };
+    if (!previewSpikeShell()) {
+      void (async () => {
+        const cancel = await listen<string>(
+          "editor-handoff-cancelled",
+          ({ payload }) => handoff.cancel(payload),
+          target,
+        );
+        if (cancelledQuit) return cancel();
+        unlistenCancel = cancel;
+        const wake = await listen(
+          "editor-handoff",
+          () => void handoff.wake(),
+          target,
+        );
+        if (cancelledQuit) return wake();
+        unlistenHandoff = wake;
+        await handoff.wake();
+      })();
+    }
+    void listen("app-quit-requested", () => {
+      requestAppQuitRef.current();
+    }).then((fn) => {
+      if (cancelledQuit) {
+        fn();
+        return;
+      }
+      unlistenQuit = fn;
+    });
+    return () => {
+      cancelledQuit = true;
+      unlistenQuit?.();
+      unlistenHandoff?.();
+      unlistenCancel?.();
+    };
+  }, [handoff]);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    void getCurrentWindow()
+      .onCloseRequested((event) => {
+        if (allowCloseRef.current) {
+          return;
+        }
+        event.preventDefault();
+        requestWindowCloseRef.current();
+      })
+      .then((fn) => {
+        if (cancelled) {
+          fn();
+          return;
+        }
+        unlisten = fn;
+      })
+      .catch(() => {
+        /* getCurrentWindow throws when Tauri internals are absent */
+      });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const mod = event.metaKey || event.ctrlKey;
       if (!mod && event.key === "Escape" && useAppStore.getState().findOpen) {
@@ -840,6 +1116,10 @@ export function AppShell() {
         if (id) {
           void saveHandlersRef.current.get(id)?.();
         }
+      } else if (key === "q") {
+        event.preventDefault();
+        event.stopPropagation();
+        requestAppQuitRef.current();
       } else if (key === "w" && useAppStore.getState().activeFileId) {
         event.preventDefault();
         event.stopPropagation();
@@ -1030,6 +1310,7 @@ export function AppShell() {
                 ) : (
                   files.map((file) => {
                     const isActive = file.fileId === activeFileId;
+                    const loading = file.fileId === loadingId;
                     const tab = tabs.find(
                       (item) => item.fileId === file.fileId,
                     );
@@ -1051,8 +1332,14 @@ export function AppShell() {
                         key={file.fileId}
                         className="engine-host-pane"
                         hidden={!isActive}
+                        inert={loading}
                       >
                         <EngineHost
+                          onLoadResult={
+                            loading
+                              ? (ok) => void handoff.report(file.fileId, ok)
+                              : undefined
+                          }
                           file={file}
                           isActive={isActive}
                           locale={locale}
@@ -1070,7 +1357,7 @@ export function AppShell() {
                             isActive ? setOutlineNavigate : undefined
                           }
                           onRegisterSaveHandler={(handler) => {
-                            if (handler) {
+                            if (handler && !loading) {
                               saveHandlersRef.current.set(file.fileId, handler);
                             } else {
                               saveHandlersRef.current.delete(file.fileId);
@@ -1083,7 +1370,7 @@ export function AppShell() {
                           }}
                           onRegisterBytesGetter={(getter) => {
                             if (isActive) {
-                              bytesGetterRef.current = getter;
+                              bytesGetterRef.current = loading ? null : getter;
                             }
                           }}
                           onRegisterFind={isActive ? registerFind : undefined}
@@ -1099,7 +1386,7 @@ export function AppShell() {
                             isActive ? handlePdfExportCopy : undefined
                           }
                           onRegisterFormat={
-                            isActive ? registerFormat : undefined
+                            isActive && !loading ? registerFormat : undefined
                           }
                         />
                       </div>

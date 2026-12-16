@@ -15,6 +15,15 @@ A lightweight, local-first desktop document app for **macOS** and **Windows**. Y
 | M1 — internal Alpha | **Done** (macOS, 2026-12-07; [sign-off](./docs/M1_SIGNOFF.md)) |
 | M2 — public Beta | **Functional sign-off** (macOS, 2026-12-07; [sign-off](./docs/M2_SIGNOFF.md)); signing/notarization and Windows not done |
 | Pre-M3 interface rebuild | **Accepted** (2026-12-08 shell; workspace layout 2026-12-11; [plan](./docs/前端界面改造方案.md)) |
+| Preview, phase 1 | **Accepted on macOS** (2026-12-16, `0.2.3-beta`). [Release checks](./docs/RELEASE_macOS.md) · [Performance results](./docs/PREVIEW_RELEASE_BASELINE.md) |
+
+## Preview on macOS
+
+Yworld requires macOS 15 or later. Phase 1 was tested on Apple Silicon with macOS 15.8.4.
+
+- **First launch** lets you choose Yworld as the default app for Markdown, PDF, both, or neither. You can revisit this in **Settings → General**. Separately, choose how Yworld handles each format when opened from macOS. Read-only preview is the initial choice. You can also go straight to editing or annotation, or choose another app. DOCX opens in the main window.
+- **Reading** includes a collapsible Markdown outline and PDF thumbnails, search, and existing annotations. Switch to the editor to make changes. Password-protected PDFs stay in preview. Check form values in another reader if field appearances are missing or stale. Signature notices do not verify signatures.
+- **Dock** shows up to 10 recent documents, subject to macOS settings, even after you quit if you keep the icon in the Dock. While Yworld is running, you can also switch to open files, create a Markdown document, or use **Open…** to preview Markdown and PDF files.
 
 Product scope, architecture, and engineering rules are defined in [docs/Yworld_项目开发说明.md](./docs/Yworld_项目开发说明.md) (Chinese; authoritative for now).
 

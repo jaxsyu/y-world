@@ -1,0 +1,273 @@
+.reading-pdf #outline-toggle {
+  display: none;
+}
+.reading-pdf main {
+  min-width: 0;
+  background: var(--sidebar);
+  overflow-anchor: none;
+}
+.reading-pdf #page {
+  max-width: none;
+  min-width: 100%;
+  width: max-content;
+  padding: 0 16px;
+}
+.reading-pdf article {
+  margin: auto;
+  position: relative;
+}
+.pdf-sheet {
+  overflow: hidden;
+  -webkit-user-select: none;
+  user-select: none;
+  position: absolute;
+  left: 0;
+  width: 100%;
+  background: var(--bg-paper);
+  box-shadow:
+    0 1px 3px #0002,
+    0 5px 16px #0001;
+  display: grid;
+  place-items: center;
+  color: #69665e;
+  font-size: 13px;
+}
+.pdf-sheet canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: white;
+}
+.pdf-sheet button,
+.pdf-retry {
+  color: var(--text);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+#pdf-pages {
+  display: flex;
+  align-items: center;
+  border-left: 1px solid var(--border);
+  padding-left: 8px;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+#pdf-number {
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  border-radius: 5px;
+  padding: 3px;
+  text-align: center;
+}
+#pdf-layers {
+  padding: 5px 14px;
+  border-top: 1px solid var(--sidebar-border);
+  color: var(--sidebar-muted);
+  text-align: center;
+  font-size: 12px;
+}
+#pdf-total {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.reading-pdf .zoom {
+  display: flex;
+}
+.reading-pdf #reset {
+  min-width: 57px;
+}
+@media (max-width: 680px) {
+  .reading-pdf header {
+    justify-content: space-between;
+  }
+}
+.pdf-selectable {
+  cursor: text;
+}
+.pdf-match,
+.pdf-selected {
+  position: absolute;
+  pointer-events: none;
+  background: rgb(255 214 45 / 48%);
+}
+.pdf-match.current {
+  background: rgb(255 132 27 / 56%);
+  outline: 1.5px solid #f78223;
+}
+.pdf-selected {
+  background: rgb(71 152 255 / 44%);
+}
+.pdf-native-selection {
+  position: fixed;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  white-space: pre;
+}
+.pdf-selection-status:not(:empty) {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: var(--text);
+  color: var(--bg);
+  pointer-events: none;
+}
+#pdf-toggle[aria-expanded="true"] {
+  background: var(--sidebar-hover);
+}
+#pdf-thumbs {
+  width: 158px;
+  padding: 8px;
+  overflow-anchor: none;
+  font-variant-numeric: tabular-nums;
+}
+#pdf-thumbs > div {
+  position: relative;
+}
+#pdf-thumbs button[aria-current="true"] {
+  background: var(--sidebar-active);
+  font-weight: 600;
+}
+#pdf-thumbs span {
+  font-size: 11px;
+  color: var(--sidebar-muted);
+  min-width: 1.6em;
+}
+#pdf-thumbs button {
+  text-align: left;
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 7px 10px;
+  color: var(--sidebar-text);
+  position: absolute;
+  display: grid;
+  grid-template-rows: 118px 16px;
+  justify-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 12px;
+}
+#pdf-thumbs canvas {
+  background: white;
+  max-width: 106px;
+  max-height: 118px;
+  box-shadow: 0 2px 6px #0002;
+}
+#pdf-thumbs [aria-current="true"] canvas {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+@media (max-width: 680px) {
+  #pdf-thumbs {
+    position: absolute;
+    z-index: 2;
+    height: 70vh;
+    box-shadow: 0 6px 16px #0002;
+  }
+}
+.pdf-password {
+  width: min(100%, 380px);
+  margin: 10vh auto 0;
+  padding: 24px;
+  text-align: right;
+  background: var(--bg-elevated);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font:
+    14px/1.6 system-ui,
+    sans-serif;
+}
+.pdf-password label {
+  display: block;
+  text-align: left;
+  font-size: 17px;
+  font-weight: 600;
+}
+.pdf-password input {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  margin: 16px 0 8px;
+  font-size: 15px;
+  font-weight: 400;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.pdf-password [role="status"] {
+  text-align: left;
+  margin-bottom: 20px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.pdf-password button:last-child {
+  margin-left: 8px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  padding: 6px 14px;
+}
+#pdf-security {
+  text-align: center;
+  font-size: 13px;
+  padding: 7px 14px;
+  background: var(--sidebar-chip);
+  border-bottom: 1px solid var(--accent);
+}
+.pdf-sheet .pdf-note-trigger {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 0;
+  min-width: 22px;
+  min-height: 22px;
+  max-width: 48px;
+  max-height: 48px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+}
+.pdf-note-trigger:hover:enabled,
+.pdf-note-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  background: transparent;
+}
+.pdf-note-dialog {
+  width: min(400px, 90vw);
+  background: var(--bg-elevated);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 18px;
+  box-shadow: 0 10px 36px #0002;
+}
+.pdf-note-dialog::backdrop {
+  background: #0003;
+}
+.pdf-note-dialog.no-copy {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.pdf-note-dialog p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  max-height: 54vh;
+  line-height: 1.7;
+}
+.pdf-note-dialog > div {
+  display: flex;
+  gap: 6px;
+}
+.pdf-note-dialog button:last-child {
+  margin-left: auto;
+  color: var(--accent-contrast);
+  background: var(--accent);
+}

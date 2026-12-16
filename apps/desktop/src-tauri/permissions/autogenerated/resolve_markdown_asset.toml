@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-resolve-markdown-asset"
+description = "Enables the resolve_markdown_asset command without any pre-configured scope."
+commands.allow = ["resolve_markdown_asset"]
+
+[[permission]]
+identifier = "deny-resolve-markdown-asset"
+description = "Denies the resolve_markdown_asset command without any pre-configured scope."
+commands.deny = ["resolve_markdown_asset"]

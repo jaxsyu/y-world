@@ -1,0 +1,14 @@
+pre:has(.katex-display) {
+  font: inherit;
+  white-space: normal;
+  padding: 0.9em 4em;
+}
+pre .katex-display {
+  margin: 0;
+  overflow-x: auto;
+  padding-block: 0.2em;
+}
+.katex {
+  overflow-wrap: normal;
+  text-align: initial;
+}

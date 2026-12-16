@@ -174,16 +174,50 @@ export function readInlineHtmlTag(value: string): InlineHtmlTag | null {
   return { role: "open", tag, style };
 }
 
-export function buildSafeHtml(value: string): SafeHtmlView | null {
-  if (!isCompleteFragment(value) || hasActiveContent(value)) {
+export function buildSafeHtml(
+  value: string,
+  preview = false,
+): SafeHtmlView | null {
+  if (!isCompleteFragment(value, preview) || hasActiveContent(value)) {
     return null;
   }
-  const doc = new DOMParser().parseFromString(value, "text/html");
+  // The inert template prevents requests from untrusted media during inspection.
+  let root: ParentNode;
+  if (preview) {
+    const template = document.createElement("template");
+    template.innerHTML = value;
+    for (const el of template.content.querySelectorAll("*")) {
+      const style = el.getAttribute("style") ?? "";
+      if (
+        sanitizeStyleDeclarations(style).dangerous ||
+        /[\\{}@]|\/\*|image-set\s*\(/i.test(style)
+      )
+        return null;
+      for (const attr of el.attributes) {
+        if (
+          /^(href|xlink:href|srcset|poster|action|background)$/i.test(attr.name)
+        )
+          return null;
+      }
+      const src = el.getAttribute("src")?.trim();
+      if (
+        src &&
+        (!/^(img|iframe|audio|video)$/i.test(el.tagName) ||
+          (/^[a-z][\w+.-]*:/i.test(src) &&
+            !/^(https?:\/\/|file:\/\/|data:image\/)/i.test(src)) ||
+          /[\r\n\t]/.test(src))
+      )
+        return null;
+    }
+    root = template.content;
+  } else {
+    root = new DOMParser().parseFromString(value, "text/html").body;
+  }
   const media: SafeHtmlMedia[] = [];
   const fragment = document.createDocumentFragment();
   try {
-    for (const child of doc.body.childNodes) {
-      fragment.append(rebuildNode(child, media));
+    for (const child of root.childNodes) {
+      fragment.append(rebuildNode(child, media, preview));
     }
   } catch (error) {
     if (error instanceof RejectHtml) {
@@ -219,13 +253,14 @@ function isInlineTag(tag: string): tag is InlineTagName {
 
 class RejectHtml extends Error {}
 
-function isCompleteFragment(value: string): boolean {
+function isCompleteFragment(value: string, strict: boolean): boolean {
   const tags = scanTags(value);
   if (!tags?.length) {
     return false;
   }
   const stack: string[] = [];
   for (const tag of tags) {
+    if (strict && !ALLOWED_TAGS.has(tag.name)) return false;
     if (tag.closing) {
       if (VOID_TAGS.has(tag.name) || stack.at(-1) !== tag.name) {
         return false;
@@ -240,7 +275,7 @@ function isCompleteFragment(value: string): boolean {
   return stack.length === 0;
 }
 
-function scanTags(
+export function scanTags(
   value: string,
 ): { name: string; closing: boolean; selfClosing: boolean }[] | null {
   const tags: { name: string; closing: boolean; selfClosing: boolean }[] = [];
@@ -318,7 +353,11 @@ function readAttributes(source: string): { name: string; value: string }[] {
   return attrs;
 }
 
-function rebuildNode(node: Node, media: SafeHtmlMedia[]): Node {
+function rebuildNode(
+  node: Node,
+  media: SafeHtmlMedia[],
+  preview: boolean,
+): Node {
   if (node.nodeType === Node.TEXT_NODE) {
     return document.createTextNode(node.textContent ?? "");
   }
@@ -343,7 +382,7 @@ function rebuildNode(node: Node, media: SafeHtmlMedia[]): Node {
   const el = document.createElement(tag);
   copyCommonAttributes(node, el);
   if (tag === "img" || tag === "video" || tag === "audio") {
-    copyMedia(node, el as HTMLImageElement, tag, media);
+    copyMedia(node, el as HTMLImageElement, tag, media, preview);
   } else if (tag === "td" || tag === "th") {
     copyCell(node, el);
   } else if (tag === "col" || tag === "colgroup") {
@@ -358,7 +397,7 @@ function rebuildNode(node: Node, media: SafeHtmlMedia[]): Node {
   }
   if (tag !== "br" && tag !== "img") {
     for (const child of node.childNodes) {
-      el.append(rebuildNode(child, media));
+      el.append(rebuildNode(child, media, preview));
     }
   }
   return el;
@@ -398,6 +437,7 @@ function copyMedia(
   target: HTMLImageElement | HTMLVideoElement | HTMLAudioElement,
   tag: "img" | "video" | "audio",
   media: SafeHtmlMedia[],
+  defer: boolean,
 ) {
   const src = source.getAttribute("src");
   if (src) {
@@ -405,7 +445,7 @@ function copyMedia(
       throw new RejectHtml();
     }
     const direct = directMediaUrl(tag, src);
-    if (direct) {
+    if (direct && !defer) {
       target.src = direct;
     } else {
       media.push({ element: target, src });

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-find-open-session"
+description = "Enables the find_open_session command without any pre-configured scope."
+commands.allow = ["find_open_session"]
+
+[[permission]]
+identifier = "deny-find-open-session"
+description = "Denies the find_open_session command without any pre-configured scope."
+commands.deny = ["find_open_session"]

@@ -1,4 +1,7 @@
-let mermaidReady: Promise<typeof import("mermaid").default> | null = null;
+// Mermaid's configuration is global to this WebView. Finish each render
+// before applying the next theme, including across document changes.
+let renderQueue = Promise.resolve();
+const repaint = new WeakMap<Element, () => void>();
 
 interface Inflight {
   content: string;
@@ -19,16 +22,14 @@ const generations = new WeakMap<HTMLElement, number>();
 const MIN_SCALE = 0.25;
 const MAX_SCALE = 4;
 
-function loadMermaid() {
-  mermaidReady ??= import("mermaid").then((mod) => {
-    mod.default.initialize({
-      startOnLoad: false,
-      securityLevel: "strict",
-      fontFamily: "inherit",
-    });
-    return mod.default;
-  });
-  return mermaidReady;
+function diagramTheme() {
+  return document.documentElement.dataset.theme === "dark" ? "dark" : "default";
+}
+
+export function refreshMermaidTheme(host: HTMLElement) {
+  for (const svg of host.querySelectorAll(".yw-mermaid-stage > svg")) {
+    repaint.get(svg)?.();
+  }
 }
 
 export interface MermaidPreviewLabels {
@@ -55,33 +56,98 @@ export function renderMermaidPreview(
   host.className = "yw-mermaid";
   host.textContent = labels.loading;
   const job = beginRender(content);
-  const id = `yw-mermaid-${crypto.randomUUID().replaceAll("-", "")}`;
-  void loadMermaid()
-    .then((mermaid) => mermaid.render(id, content))
-    .then(({ svg }) => publish(job, labels, svg, false, applyPreview, host))
-    .catch((error: unknown) => {
-      publish(
-        job,
-        labels,
-        errorText(error, labels.failure),
-        true,
-        applyPreview,
-        host,
-      );
-    })
+  const draw = async (previous?: Element): Promise<void> => {
+    const stale = () => (previous ? !previous.isConnected : isStale(job));
+    if (stale()) return;
+    const block =
+      previous?.closest<HTMLElement>(".milkdown-code-block") ?? job.block;
+    const id = `yw-mermaid-${crypto.randomUUID().replaceAll("-", "")}`;
+    const publish = (body: string, failed: boolean) => {
+      const html = previewMarkup(labels, readView(block), body, failed);
+      if (applyPreview) applyPreview(html);
+      else host.innerHTML = html;
+    };
+    try {
+      const { default: mermaid } = await import("mermaid");
+      if (stale()) return;
+      const theme = diagramTheme();
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: "strict",
+        theme,
+        fontFamily: "-apple-system, BlinkMacSystemFont, sans-serif",
+        htmlLabels: false,
+        flowchart: { htmlLabels: false },
+        suppressErrorRendering: true,
+      });
+      const { svg } = await mermaid.render(id, content);
+      if (stale()) return;
+      if (theme !== diagramTheme()) return draw(previous);
+      publish(svg, false);
+      // Crepe sanitizes and mounts a fresh SVG on its next microtask.
+      // Key the callback by that node so identical diagrams stay independent.
+      queueMicrotask(() => {
+        const mounted = document.getElementById(id);
+        if (!mounted) return;
+        repaint.set(mounted, () => {
+          if (theme !== diagramTheme()) {
+            renderQueue = renderQueue.then(() => draw(mounted));
+          }
+        });
+      });
+    } catch (error) {
+      if (!stale()) publish(errorText(error, labels.failure), true);
+    }
+  };
+  renderQueue = renderQueue
+    .then(() => draw())
     .finally(() => {
       const index = inflight.indexOf(job);
-      if (index >= 0) {
-        inflight.splice(index, 1);
-      }
+      if (index >= 0) inflight.splice(index, 1);
     });
   return host;
 }
 
 export function bindMermaidChrome(host: HTMLElement): () => void {
+  let selected: HTMLElement | null = null;
+  let stopDrag: (() => void) | undefined;
+
+  const deselect = () => {
+    stopDrag?.();
+    if (!selected) return;
+    selected.classList.remove("is-selected");
+    selected.removeEventListener("pointerleave", deselect);
+    selected.removeEventListener("wheel", onWheel);
+    document.removeEventListener("pointerdown", onOutside, true);
+    document.removeEventListener("keydown", onKeyDown, true);
+    window.removeEventListener("blur", deselect);
+    selected = null;
+  };
+  const onOutside = (event: Event) => {
+    if (event.target instanceof Node && !selected?.contains(event.target)) {
+      deselect();
+    }
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      deselect();
+    }
+  };
   const onClick = (event: Event) => {
     const target = event.target;
     if (!(target instanceof Element)) {
+      return;
+    }
+    const viewport = target.closest(".yw-mermaid-viewport");
+    if (viewport instanceof HTMLElement && host.contains(viewport)) {
+      deselect();
+      selected = viewport;
+      selected.classList.add("is-selected");
+      selected.addEventListener("pointerleave", deselect);
+      selected.addEventListener("wheel", onWheel, { passive: false });
+      document.addEventListener("pointerdown", onOutside, true);
+      document.addEventListener("keydown", onKeyDown, true);
+      window.addEventListener("blur", deselect);
       return;
     }
     const button = target.closest("[data-yw-mermaid-action]");
@@ -96,6 +162,14 @@ export function bindMermaidChrome(host: HTMLElement): () => void {
     const action = button.dataset.ywMermaidAction;
     if (action === "layout") {
       view.side = !view.side;
+      if (
+        view.side &&
+        block.querySelector(":scope > .codemirror-host.hidden")
+      ) {
+        block
+          .querySelector<HTMLButtonElement>(".tools .preview-toggle-button")
+          ?.click();
+      }
       writeView(block, view);
       button.textContent = view.side
         ? (button.dataset.labelStack ?? "")
@@ -133,12 +207,8 @@ export function bindMermaidChrome(host: HTMLElement): () => void {
   };
 
   const onWheel = (event: WheelEvent) => {
-    const target = event.target;
-    if (!(target instanceof Element)) {
-      return;
-    }
-    const viewport = target.closest(".yw-mermaid-viewport");
-    if (!(viewport instanceof HTMLElement) || !host.contains(viewport)) {
+    const viewport = selected;
+    if (!viewport || event.deltaY === 0) {
       return;
     }
     const block = viewport.closest(".milkdown-code-block");
@@ -149,8 +219,9 @@ export function bindMermaidChrome(host: HTMLElement): () => void {
     const view = readView(block);
     const next = clampScale(view.scale * (event.deltaY < 0 ? 1.1 : 1 / 1.1));
     const rect = viewport.getBoundingClientRect();
-    const px = event.clientX - rect.left;
-    const py = event.clientY - rect.top;
+    // The stage scales about the center of the fitted diagram.
+    const px = event.clientX - rect.left - rect.width / 2;
+    const py = event.clientY - rect.top - rect.height / 2;
     const ratio = next / view.scale;
     writeView(block, {
       scale: next,
@@ -177,6 +248,7 @@ export function bindMermaidChrome(host: HTMLElement): () => void {
       return;
     }
     event.preventDefault();
+    stopDrag?.();
     const originX = event.clientX;
     const originY = event.clientY;
     const origin = readView(block);
@@ -191,39 +263,23 @@ export function bindMermaidChrome(host: HTMLElement): () => void {
       viewport.removeEventListener("pointermove", move);
       viewport.removeEventListener("pointerup", end);
       viewport.removeEventListener("pointercancel", end);
+      viewport.removeEventListener("pointerleave", end);
+      stopDrag = undefined;
     };
+    stopDrag = end;
     viewport.addEventListener("pointermove", move);
     viewport.addEventListener("pointerup", end);
     viewport.addEventListener("pointercancel", end);
+    viewport.addEventListener("pointerleave", end);
   };
 
   host.addEventListener("click", onClick);
-  host.addEventListener("wheel", onWheel, { passive: false });
   host.addEventListener("pointerdown", onPointerDown);
   return () => {
+    deselect();
     host.removeEventListener("click", onClick);
-    host.removeEventListener("wheel", onWheel);
     host.removeEventListener("pointerdown", onPointerDown);
   };
-}
-
-function publish(
-  job: Inflight,
-  labels: MermaidPreviewLabels,
-  body: string,
-  failed: boolean,
-  applyPreview: ((value: string) => void) | undefined,
-  host: HTMLElement,
-) {
-  if (isStale(job)) {
-    return;
-  }
-  const html = previewMarkup(labels, readView(job.block), body, failed);
-  if (applyPreview) {
-    applyPreview(html);
-    return;
-  }
-  host.innerHTML = html;
 }
 
 function beginRender(content: string): Inflight {
@@ -307,10 +363,16 @@ function writeView(block: HTMLElement, view: DiagramView) {
   block.dataset.ywMermaidX = String(view.x);
   block.dataset.ywMermaidY = String(view.y);
   block.classList.toggle("yw-mermaid-side", view.side);
+  const percent = block.querySelector(".yw-mermaid-percent");
+  if (percent) percent.textContent = zoomPercent(view);
   const stage = block.querySelector(".yw-mermaid-stage");
   if (stage instanceof HTMLElement) {
     stage.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
   }
+}
+
+function zoomPercent(view: DiagramView) {
+  return Math.round(view.scale * 100) + "%";
 }
 
 function previewMarkup(
@@ -323,7 +385,15 @@ function previewMarkup(
   const canvas = failed
     ? `<pre class="yw-mermaid-error">${escapeText(body)}</pre>`
     : `<div class="yw-mermaid-viewport"><div class="yw-mermaid-stage" style="transform: translate(${view.x}px, ${view.y}px) scale(${view.scale})">${body}</div></div>`;
-  return `<div class="yw-mermaid" data-yw-mermaid="1"><div class="yw-mermaid-toolbar"><button type="button" data-yw-mermaid-action="layout" data-label-stack="${escapeAttr(labels.layoutStack)}" data-label-side="${escapeAttr(labels.layoutSide)}">${escapeText(layoutLabel)}</button><button type="button" data-yw-mermaid-action="fullscreen">${escapeText(labels.fullscreen)}</button><button type="button" data-yw-mermaid-action="zoom-in">${escapeText(labels.zoomIn)}</button><button type="button" data-yw-mermaid-action="zoom-out">${escapeText(labels.zoomOut)}</button><button type="button" data-yw-mermaid-action="zoom-reset">${escapeText(labels.zoomReset)}</button></div>${canvas}</div>`;
+  const zoomButton = (action: string, label: string, value: string) =>
+    `<button type="button" data-yw-mermaid-action="${action}" title="${escapeAttr(label)}" aria-label="${escapeAttr(label)}"><span class="yw-mermaid-label">${escapeText(label)}</span><span class="${action === "zoom-reset" ? "yw-mermaid-percent" : "yw-mermaid-symbol"}">${value}</span></button>`;
+  return `<div class="yw-mermaid" data-yw-mermaid="1"><div class="yw-mermaid-toolbar">
+    <button type="button" data-yw-mermaid-action="layout" data-label-stack="${escapeAttr(labels.layoutStack)}" data-label-side="${escapeAttr(labels.layoutSide)}">${escapeText(layoutLabel)}</button>
+    <button type="button" data-yw-mermaid-action="fullscreen">${escapeText(labels.fullscreen)}</button>
+    ${zoomButton("zoom-in", labels.zoomIn, "+")}
+    ${zoomButton("zoom-out", labels.zoomOut, "−")}
+    ${zoomButton("zoom-reset", labels.zoomReset, zoomPercent(view))}
+  </div>${canvas}</div>`;
 }
 
 function errorText(error: unknown, fallback: string): string {

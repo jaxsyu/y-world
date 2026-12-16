@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dismiss-recovery-snapshot"
+description = "Enables the dismiss_recovery_snapshot command without any pre-configured scope."
+commands.allow = ["dismiss_recovery_snapshot"]
+
+[[permission]]
+identifier = "deny-dismiss-recovery-snapshot"
+description = "Denies the dismiss_recovery_snapshot command without any pre-configured scope."
+commands.deny = ["dismiss_recovery_snapshot"]

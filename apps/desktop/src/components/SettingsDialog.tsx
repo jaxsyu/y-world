@@ -3,6 +3,8 @@ import { getVersion } from "@tauri-apps/api/app";
 import type { Locale } from "@/app/i18n";
 import { t } from "@/app/i18n";
 import type { ThemeMode } from "@/app/theme";
+import { SystemDefaults } from "./SystemDefaults";
+import { OpenPreferences } from "./OpenPreferences";
 import { IconClose } from "./icons";
 
 type SettingsSection = "general" | "shortcuts" | "about";
@@ -134,6 +136,10 @@ export function SettingsDialog({
         <div className="settings-body">
           {section === "general" ? (
             <section role="tabpanel">
+              {navigator.platform.startsWith("Mac") && (
+                <SystemDefaults locale={locale} />
+              )}
+              <OpenPreferences locale={locale} />
               <p className="settings-label">{t(locale, "theme")}</p>
               <div
                 className="settings-segment"

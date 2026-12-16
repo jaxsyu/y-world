@@ -1,4 +1,5 @@
 import type { OpenedFileDto } from "@/core/format";
+import { perfMark } from "@/perf";
 import { tauriInvoke } from "./ipc";
 
 export interface SaveResultDto {
@@ -34,13 +35,21 @@ export async function pickOpenFiles(): Promise<OpenedFileDto[]> {
   return tauriInvoke<OpenedFileDto[]>("pick_open_files");
 }
 
-export async function registerPaths(paths: string[]): Promise<OpenedFileDto[]> {
-  return tauriInvoke<OpenedFileDto[]>("register_paths", { paths });
+export async function registerPaths(
+  paths: string[],
+  allowHandoff = false,
+): Promise<OpenedFileDto[]> {
+  return tauriInvoke<OpenedFileDto[]>("register_paths", { paths, allowHandoff });
 }
 
 export async function readFileBytes(fileId: string): Promise<Uint8Array> {
-  const bytes = await tauriInvoke<number[]>("read_file_bytes", { fileId });
-  return Uint8Array.from(bytes);
+  perfMark("file_read_start");
+  try {
+    const bytes = await tauriInvoke<number[]>("read_file_bytes", { fileId });
+    return Uint8Array.from(bytes);
+  } finally {
+    perfMark("file_read_end");
+  }
 }
 
 export async function readFileText(fileId: string): Promise<string> {
@@ -124,6 +133,10 @@ export async function closeFileSession(fileId: string): Promise<void> {
   await tauriInvoke("close_file_session", { fileId });
 }
 
+export async function exitApp(): Promise<void> {
+  await tauriInvoke("exit_app");
+}
+
 export async function pickSavePath(
   suggestedName: string,
   extension: string,
@@ -172,4 +185,20 @@ export async function writeAssetRelative(
     relativePath,
     bytes: Array.from(bytes),
   });
+}
+
+export async function takeEditorHandoff(): Promise<string | null> {
+  return tauriInvoke<string | null>("take_editor_handoff");
+}
+
+export async function editorReady(): Promise<void> {
+  await tauriInvoke("editor_ready");
+}
+
+export async function editorPainted(fileId: string): Promise<void> {
+  await tauriInvoke("editor_painted", { fileId });
+}
+
+export async function editorHandoffFailed(fileId: string): Promise<void> {
+  await tauriInvoke("editor_handoff_failed", { fileId });
 }

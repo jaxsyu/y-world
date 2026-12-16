@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Yworld</title>
+  </head>
+  <body>
+    <header>
+      <button
+        id="outline-toggle"
+        aria-controls="outline"
+        aria-expanded="true"
+        title="显示或隐藏大纲"
+      >
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <rect x="2" y="3" width="16" height="14" rx="2" />
+          <path d="M8 3v14M4 7h2m-2 3h2" /></svg
+        >大纲
+      </button>
+      <button
+        id="pdf-toggle"
+        aria-controls="pdf-thumbs"
+        aria-expanded="false"
+        title="显示或隐藏缩略图"
+        hidden
+      >
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <rect x="2" y="3" width="16" height="14" rx="2" />
+          <path d="M9 3v14M5 7h1m-1 3h1m-1 3h1" /></svg
+        >缩略图
+      </button>
+      <button id="back" title="后退" aria-label="后退" disabled>‹</button>
+      <button id="forward" title="前进" aria-label="前进" disabled>›</button>
+      <div id="pdf-pages" role="group" aria-label="PDF 翻页" hidden>
+        <button id="pdf-prev" aria-label="上一页" title="上一页">↑</button>
+        <input id="pdf-number" inputmode="numeric" aria-label="跳转到页" />
+        <span id="pdf-total"></span>
+        <button id="pdf-next" aria-label="下一页" title="下一页">↓</button>
+      </div>
+      <strong id="name">Yworld</strong>
+      <button id="find" title="查找 (⌘F)" aria-label="查找">
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <circle cx="8" cy="8" r="5.5" />
+          <path d="m12 12 5 5" />
+        </svg>
+      </button>
+      <div class="zoom">
+        <button id="minus" aria-label="缩小">−</button
+        ><button id="reset" title="恢复原始大小">100%</button
+        ><button id="plus" aria-label="放大">+</button>
+      </div>
+      <div class="actions">
+        <button id="edit" disabled>在 Yworld 中编辑</button>
+        <button
+          id="more"
+          aria-expanded="false"
+          aria-controls="open-menu"
+          aria-label="打开方式"
+          title="打开方式"
+          disabled
+        >
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="m5 8 5 5 5-5" />
+          </svg>
+        </button>
+        <div id="open-menu" role="group" aria-label="打开方式" hidden>
+          <div id="external-apps"></div>
+          <button id="reveal">在访达中显示</button>
+        </div>
+      </div>
+    </header>
+    <section id="prompt" hidden>
+      <span id="question"></span>
+      <button data-choice="preview">预览</button>
+      <button id="prompt-edit" data-choice="edit">直接编辑</button>
+      <button id="prompt-app" data-choice="external" hidden>用其他应用…</button>
+      <button data-choice="later">稍后再说</button>
+      <button data-choice="later" aria-label="关闭">×</button>
+    </section>
+    <section id="search" hidden>
+      <input
+        type="search"
+        id="query"
+        placeholder="在文档中查找"
+        aria-label="在文档中查找"
+      />
+      <output id="count"></output>
+      <button id="previous" aria-label="上一处">↑</button>
+      <button id="next" aria-label="下一处">↓</button>
+      <button id="close-search" aria-label="关闭查找">×</button>
+    </section>
+    <div id="refresh-warning" role="status" hidden></div>
+    <div id="workspace">
+      <nav id="outline" aria-label="文档大纲"></nav>
+      <nav id="pdf-thumbs" aria-label="页面缩略图" hidden></nav>
+      <main tabindex="-1">
+        <div id="page">
+          <p id="status" role="status">正在打开…</p>
+          <details id="front" hidden>
+            <summary>Front Matter</summary>
+            <pre></pre>
+          </details>
+          <article></article>
+        </div>
+      </main>
+    </div>
+    <div id="pdf-layers" role="note" hidden>
+      点击便签图标查看便签正文。部分批注和表单值可能缺失或过时，请用其他应用核对。
+    </div>
+    <div id="notice" role="status" hidden></div>
+    <div id="lightbox" role="dialog" aria-label="图片预览" hidden>
+      <button aria-label="关闭图片">×</button><img alt="" />
+    </div>
+    <script type="module" src="/src/preview/main.ts"></script>
+  </body>
+</html>

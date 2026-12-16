@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-blank-docx-template"
+description = "Enables the blank_docx_template command without any pre-configured scope."
+commands.allow = ["blank_docx_template"]
+
+[[permission]]
+identifier = "deny-blank-docx-template"
+description = "Denies the blank_docx_template command without any pre-configured scope."
+commands.deny = ["blank_docx_template"]

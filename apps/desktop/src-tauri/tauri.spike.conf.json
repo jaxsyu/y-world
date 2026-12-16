@@ -1,0 +1,19 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "Yworld",
+        "width": 1200,
+        "height": 800,
+        "minWidth": 800,
+        "minHeight": 560,
+        "url": "index.html?ywSpike=1"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost ywasset: http://ywasset.localhost blob: data: http: https:; media-src 'self' asset: http://asset.localhost blob: data: http: https:; frame-src http: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost asset: http://asset.localhost ywasset: http://ywasset.localhost; font-src 'self' data: blob:"
+    }
+  }
+}

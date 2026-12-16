@@ -24,6 +24,7 @@ interface RecoveryModalProps {
 export function RecoveryModal({ locale, items, onDone }: RecoveryModalProps) {
   const addOpened = useAppStore((s) => s.addOpened);
   const [working, setWorking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   if (items.length === 0) {
     return null;
@@ -44,6 +45,7 @@ export function RecoveryModal({ locale, items, onDone }: RecoveryModalProps) {
   const handleRestore = async (item: RecoveryListing) => {
     setWorking(true);
     try {
+      setError(null);
       const bytes = await readRecoverySnapshot(item.snapshotId);
       const opened = await registerPaths([item.sourcePath]);
       if (opened.length === 0) {
@@ -65,6 +67,8 @@ export function RecoveryModal({ locale, items, onDone }: RecoveryModalProps) {
       addOpened(opened);
       await dismissRecoverySnapshot(item.snapshotId);
       onDone();
+    } catch (cause) {
+      setError(t(locale, cause === "preview active" ? "recoveryPreview" : "openFailed"));
     } finally {
       setWorking(false);
     }
@@ -74,6 +78,7 @@ export function RecoveryModal({ locale, items, onDone }: RecoveryModalProps) {
     <div className="modal-backdrop" role="presentation">
       <div className="modal" role="dialog" aria-labelledby="recovery-title">
         <h2 id="recovery-title">{t(locale, "recoveryTitle")}</h2>
+        {error && <p role="alert">{error}</p>}
         <ul className="recovery-list">
           {items.map((item) => (
             <li key={item.snapshotId}>

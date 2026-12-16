@@ -39,7 +39,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Locale } from "@/app/i18n";
 import { t } from "@/app/i18n";
 import type { OpenedFile, OutlineItem } from "@/core/document-engine";
-import { markdownHeadingOffset } from "@/core/markdown-front-matter";
+import { markdownHeadingOffset, scanMarkdownHeadings } from "@/core/markdown-outline";
+import { perfMark } from "@/perf";
 import { footnoteTooltipPlugin } from "@/features/markdown/footnote-tooltip";
 import { htmlInlinePlugin } from "@/features/markdown/html-inline-decorations";
 import { htmlMergePlugin } from "@/features/markdown/html-merge";
@@ -53,6 +54,7 @@ import { imageErrorDataUrl } from "@/features/markdown/markdown-asset-ref";
 import { looseImagePlugin } from "@/features/markdown/loose-image";
 import {
   bindMermaidChrome,
+  refreshMermaidTheme,
   renderMermaidPreview,
 } from "@/features/markdown/mermaid-preview";
 
@@ -86,6 +88,7 @@ export interface MarkdownFormatApi {
 }
 
 interface MarkdownSpikeProps {
+  onLoadResult?: (ready: boolean) => void;
   file: OpenedFile;
   locale: Locale;
   resolvedTheme: MarkdownResolvedTheme;
@@ -107,7 +110,7 @@ export function markdownOutlineHeading(
   index: number,
 ): Element | undefined {
   return [...root.querySelectorAll("h1, h2, h3, h4, h5, h6")].filter(
-    (node) => node.closest(".yw-html") == null,
+    (node) => node.closest('.yw-html, [data-type="footnote_definition"]') == null,
   )[index];
 }
 
@@ -236,6 +239,7 @@ function applySource(view: EditorView, action: MarkdownFormatAction) {
 }
 
 export function MarkdownSpike({
+  onLoadResult,
   file,
   locale,
   resolvedTheme,
@@ -292,13 +296,14 @@ export function MarkdownSpike({
         }
         return;
       }
-      const heading = hostRef.current
-        ? markdownOutlineHeading(hostRef.current, index)
+      const domIndex = scanMarkdownHeadings(initialBody)[index]?.domIndex;
+      const heading = hostRef.current && domIndex != null
+        ? markdownOutlineHeading(hostRef.current, domIndex)
         : undefined;
       heading?.scrollIntoView({ block: "start" });
     });
     return () => onRegisterOutlineNavigator(null);
-  }, [onRegisterOutlineNavigator]);
+  }, [initialBody, onRegisterOutlineNavigator]);
 
   useEffect(() => {
     if (mode !== "wysiwyg" || !hostRef.current) {
@@ -389,13 +394,26 @@ export function MarkdownSpike({
         onChangeRef.current(next, info.origins);
       });
     });
-    void crepe.create().then(() => {
-      if (fileIdRef.current !== openFileId || crepeRef.current !== crepe) {
-        return;
-      }
-      crepeReadyRef.current = true;
-      applyCrepeCodeTheme(crepe, resolvedThemeRef.current);
-    });
+    void crepe
+      .create()
+      .then(() => {
+        if (fileIdRef.current !== openFileId || crepeRef.current !== crepe) {
+          return;
+        }
+        crepeReadyRef.current = true;
+        applyCrepeCodeTheme(crepe, resolvedThemeRef.current);
+        onLoadResult?.(true);
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            perfMark("first_screen");
+          });
+        });
+      })
+      .catch((error: unknown) => {
+        if (crepeRef.current !== crepe) return;
+        if (!onLoadResult) throw error;
+        onLoadResult(false);
+      });
 
     return () => {
       unbindMermaid();
@@ -464,6 +482,7 @@ export function MarkdownSpike({
       },
     });
     sourceViewRef.current = view;
+    onLoadResult?.(true);
     return () => {
       view.destroy();
       sourceViewRef.current = null;
@@ -473,6 +492,7 @@ export function MarkdownSpike({
 
   useEffect(() => {
     if (mode === "wysiwyg") {
+      if (hostRef.current) refreshMermaidTheme(hostRef.current);
       const crepe = crepeRef.current;
       if (crepe && crepeReadyRef.current) {
         applyCrepeCodeTheme(crepe, resolvedTheme);

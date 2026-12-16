@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notify-edit"
+description = "Enables the notify_edit command without any pre-configured scope."
+commands.allow = ["notify_edit"]
+
+[[permission]]
+identifier = "deny-notify-edit"
+description = "Denies the notify_edit command without any pre-configured scope."
+commands.deny = ["notify_edit"]
