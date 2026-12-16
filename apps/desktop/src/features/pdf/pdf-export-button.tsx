@@ -1,28 +1,18 @@
-import { useDocuments } from "@embedpdf/react/runtime";
-import { useActiveDocumentId } from "@embedpdf/react/runtime";
 import { useState, type ReactNode } from "react";
 
 interface PdfExportButtonProps {
-  onBytes?: (bytes: Uint8Array) => void;
+  onSave: () => Promise<boolean>;
   label: string;
   icon?: ReactNode;
 }
 
-export function PdfExportButton({ onBytes, label, icon }: PdfExportButtonProps) {
-  const documents = useDocuments();
-  const activeId = useActiveDocumentId();
+export function PdfExportButton({ onSave, label, icon }: PdfExportButtonProps) {
   const [busy, setBusy] = useState(false);
 
   const handleSave = async () => {
-    if (!activeId || !onBytes) {
-      return;
-    }
     setBusy(true);
     try {
-      const bytes = await documents.download(activeId, { mode: "incremental" });
-      onBytes(bytes);
-    } catch (e) {
-      window.alert(e instanceof Error ? e.message : String(e));
+      await onSave();
     } finally {
       setBusy(false);
     }
@@ -34,10 +24,10 @@ export function PdfExportButton({ onBytes, label, icon }: PdfExportButtonProps) 
       className={icon ? "pdf-tool" : undefined}
       aria-label={label}
       title={label}
-      disabled={!activeId || !onBytes || busy}
+      disabled={busy}
       onClick={() => void handleSave()}
     >
-      {busy ? "…" : icon ?? label}
+      {busy ? "…" : (icon ?? label)}
     </button>
   );
 }

@@ -1,14 +1,27 @@
 import type { OpenInput } from "@embedpdf/react/runtime";
-import { DocumentGate, Viewer } from "@embedpdf/react/runtime";
-import { commandsPlugin, standardCommands, useCommand } from "@embedpdf/react/commands";
+import {
+  definePlugin,
+  DocumentGate,
+  useDocument,
+  useDocuments,
+  Viewer,
+} from "@embedpdf/react/runtime";
+import {
+  commandsPlugin,
+  formatShortcut,
+  standardCommands,
+  useCommand,
+} from "@embedpdf/react/commands";
 import {
   AnnotationLayer,
   AnnotationMenu,
   annotationPlugin,
+  useAnnotation,
   useAnnotationState,
   useCommentThread,
   useComments,
 } from "@embedpdf/react/annotation";
+import { historyPlugin } from "@embedpdf/react/history";
 import { RenderLayer, renderPlugin } from "@embedpdf/react/render";
 import { Stage, stagePlugin } from "@embedpdf/react/stage";
 import {
@@ -16,21 +29,32 @@ import {
   SelectionLayer,
   selectionPlugin,
 } from "@embedpdf/react/selection";
-import { SearchLayer, searchPlugin, useSearch, useSearchState } from "@embedpdf/react/search";
+import {
+  SearchLayer,
+  searchPlugin,
+  useSearch,
+  useSearchState,
+} from "@embedpdf/react/search";
 import {
   interactionPlugin,
   useInteraction,
   useInteractionState,
 } from "@embedpdf/react/interaction";
-import { outlinePlugin, useOutline, useOutlineState } from "@embedpdf/react/outline";
+import {
+  outlinePlugin,
+  useOutline,
+  useOutlineState,
+} from "@embedpdf/react/outline";
 import { localEngine } from "@embedpdf/engine";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { PdfSave } from "@/components/pdf-save";
 import { useAppStore } from "@/app/store";
 import type { Locale } from "@/app/i18n";
 import { t } from "@/app/i18n";
 import type { OpenedFile, OutlineItem } from "@/core/document-engine";
 import type { FindController, FindCount } from "@/core/find-controller";
 import { createPortal } from "react-dom";
+import { pdfHistoryShortcut } from "./pdf-history";
 import { PdfExportButton } from "./pdf-export-button";
 import { PdfExportCopyButton, PdfPrintButton } from "./pdf-actions";
 import { PdfThumbnails } from "./pdf-thumbnails";
@@ -59,7 +83,19 @@ const plugins = [
   interactionPlugin(),
   selectionPlugin(),
   searchPlugin(),
-  annotationPlugin(),
+  historyPlugin(),
+  annotationPlugin({
+    tools: [
+      {
+        id: "ink",
+        enables: ["annotation-draw"],
+        // Each pen-up is one undoable change. Keep drawing even when the
+        // next stroke starts on the previous one.
+        ink: { groupStrokesMs: 0 },
+        afterCreate: { select: false, tool: "stay" },
+      },
+    ],
+  }),
   outlinePlugin(),
 ];
 
@@ -76,7 +112,7 @@ interface PdfSpikeProps {
   onRegisterOutlineNavigator?: (
     handler: ((item: OutlineItem) => void) | null,
   ) => void;
-  onSaveIncremental?: (bytes: Uint8Array) => void;
+  pdfSave: PdfSave;
   onExportCopy?: (bytes: Uint8Array) => void | Promise<void>;
   showThumbnails?: boolean;
   thumbHost?: HTMLElement | null;
@@ -104,7 +140,7 @@ export function PdfSpike({
   onFindCount,
   onOutlineChange,
   onRegisterOutlineNavigator,
-  onSaveIncremental,
+  pdfSave,
   onExportCopy,
   showThumbnails = false,
   thumbHost = null,
@@ -112,6 +148,35 @@ export function PdfSpike({
   const failed = onLoadResult
     ? () => <DocumentResult report={onLoadResult} ready={false} />
     : undefined;
+  // Observe confirmed operations, not individual annotation events. A single
+  // change can update multiple annotations, and restore emits no create event.
+  const viewerPlugins = useMemo(
+    () => [
+      ...plugins,
+      definePlugin({
+        id: "pdf-save-point",
+        scope: "document",
+        create(ctx) {
+          return {
+            api: {},
+            connect() {
+              ctx.listen(ctx.changes.onSettled, (event) => {
+                if (event.status !== "applied") return;
+                const { change, result } = event;
+                const partial = result.items.some(
+                  (item) =>
+                    item.type === "skipped" ||
+                    ("skipped" in item && !!item.skipped?.length),
+                );
+                pdfSave.edited(change.opId, partial ? null : change.undoOf);
+              });
+            },
+          };
+        },
+      }),
+    ],
+    [pdfSave],
+  );
   const initialDocuments = useMemo(
     () => [
       {
@@ -130,7 +195,7 @@ export function PdfSpike({
       <Viewer
         key={file.fileId}
         engine={engine}
-        plugins={plugins}
+        plugins={viewerPlugins}
         identity={{ userId: "yworld", displayName: "Yworld" }}
         page={{
           background: "#ffffff",
@@ -154,7 +219,7 @@ export function PdfSpike({
               onFindCount={onFindCount}
               onOutlineChange={onOutlineChange}
               onRegisterOutlineNavigator={onRegisterOutlineNavigator}
-              onSaveIncremental={onSaveIncremental}
+              pdfSave={pdfSave}
               onExportCopy={onExportCopy}
               showThumbnails={showThumbnails}
               thumbHost={thumbHost}
@@ -169,8 +234,7 @@ export function PdfSpike({
 function PdfNoteCommentCard({ locale }: { locale: Locale }) {
   const comments = useComments();
   const { selected } = useAnnotationState();
-  const selectedOne =
-    selected.length === 1 ? (selected[0]?.ref ?? null) : null;
+  const selectedOne = selected.length === 1 ? (selected[0]?.ref ?? null) : null;
   const thread = useCommentThread(selectedOne);
   const [draft, setDraft] = useState("");
 
@@ -226,7 +290,7 @@ function PdfDocumentUi({
   onFindCount,
   onOutlineChange,
   onRegisterOutlineNavigator,
-  onSaveIncremental,
+  pdfSave,
   onExportCopy,
   showThumbnails = false,
   thumbHost = null,
@@ -240,11 +304,24 @@ function PdfDocumentUi({
   onRegisterOutlineNavigator?: (
     handler: ((item: OutlineItem) => void) | null,
   ) => void;
-  onSaveIncremental?: (bytes: Uint8Array) => void;
+  pdfSave: PdfSave;
   onExportCopy?: (bytes: Uint8Array) => void | Promise<void>;
   showThumbnails?: boolean;
   thumbHost?: HTMLElement | null;
 }) {
+  const documents = useDocuments();
+  const annotation = useAnnotation();
+  const id = useDocument((doc) => doc.id);
+  useEffect(
+    () =>
+      pdfSave.connect({
+        download: () => documents.download(id, { mode: "incremental" }),
+        async finishText() {
+          if (annotation.text.getEditing()) await annotation.text.end();
+        },
+      }),
+    [annotation, documents, id, pdfSave],
+  );
   const search = useSearch();
   const searchSummary = useSearchState(
     (state) => `${state.status}:${state.hitCount}:${state.activeHitIndex}`,
@@ -252,6 +329,21 @@ function PdfDocumentUi({
   const interaction = useInteraction();
   const { activeToolId } = useInteractionState();
   const outline = useOutline();
+  const undo = useCommand("history:undo");
+  const redo = useCommand("history:redo");
+  useEffect(() => {
+    if (!isActive) return;
+    function onKeyDown(event: KeyboardEvent) {
+      const action = pdfHistoryShortcut(event);
+      if (!action) return;
+      const command = action === "undo" ? undo : redo;
+      if (!command.enabled) return;
+      event.preventDefault();
+      void command.run();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isActive, undo, redo]);
   const zoomIn = useCommand("zoom:in");
   const zoomOut = useCommand("zoom:out");
   const printDocument = useCommand("document:print");
@@ -369,6 +461,41 @@ function PdfDocumentUi({
     return () => onRegisterOutlineNavigatorRef.current?.(null);
   }, [isActive]);
 
+  const historyButtons = (
+    [
+      ["pdfUndo", undo],
+      ["pdfRedo", redo],
+    ] as const
+  ).map(([label, command]) => (
+    <button
+      key={label}
+      type="button"
+      className={compactTools ? undefined : "pdf-tool"}
+      aria-label={t(locale, label)}
+      title={t(locale, label) + " " + formatShortcut(command.shortcuts[0])}
+      disabled={!command.enabled}
+      onClick={() => {
+        setMoreOpen(false);
+        void command.run();
+      }}
+    >
+      {compactTools ? (
+        t(locale, label)
+      ) : (
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            transform={
+              label === "pdfRedo" ? "translate(16 0) scale(-1 1)" : undefined
+            }
+            d="M6 2 2 6l4 4M2 6h8a4 4 0 0 1 0 8H6"
+            fill="none"
+            stroke="currentColor"
+          />
+        </svg>
+      )}
+    </button>
+  ));
+
   return (
     <>
       <div className="pdf-toolbar" ref={toolBarRef}>
@@ -383,7 +510,7 @@ function PdfDocumentUi({
             <IconFind />
           </button>
           <PdfExportButton
-            onBytes={onSaveIncremental}
+            onSave={pdfSave.save}
             label={t(locale, "pdfSaveIncremental")}
             icon={<IconSave />}
           />
@@ -489,6 +616,9 @@ function PdfDocumentUi({
             <IconZoomIn />
           </button>
         </div>
+        {!compactTools && (
+          <div className="pdf-tool-group">{historyButtons}</div>
+        )}
         {compactTools ? (
           <div className="pdf-more">
             <button
@@ -501,6 +631,7 @@ function PdfDocumentUi({
             </button>
             {moreOpen ? (
               <div className="pdf-more-menu" role="menu">
+                {historyButtons}
                 {onExportCopy ? (
                   <PdfExportCopyButton
                     label={t(locale, "exportPdfCopy")}

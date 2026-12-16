@@ -5,6 +5,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -46,6 +47,7 @@ import {
   saveFileBytes,
   writeRecoverySnapshot,
 } from "@/services/file-service";
+import { createPdfSave } from "./pdf-save";
 import { perfMark } from "@/perf";
 
 function EngineMounted({ phase }: { phase: string }) {
@@ -165,7 +167,11 @@ function DocumentHost({
   const setEditGeneration = useAppStore((s) => s.setEditGeneration);
   const setTabDirty = useAppStore((s) => s.setTabDirty);
   const setTabStatus = useAppStore((s) => s.setTabStatus);
-  const pdfBytesRef = useRef<Uint8Array | null>(null);
+  const pdfSave = useMemo(
+    () =>
+      bytes && file.format === "pdf" ? createPdfSave(file.fileId, bytes) : null,
+    [bytes, file.format, file.fileId],
+  );
   const docxExportRef = useRef<DocxEngineHandle | null>(null);
   const docxEditNotifiedRef = useRef(false);
   const onOutlineRef = useRef(onOutlineChange);
@@ -251,7 +257,7 @@ function DocumentHost({
   }, [bytes, encodingError, file.format, isActive, markdownBody]);
 
   useEffect(() => {
-    if (!tabDirty || !bytes) {
+    if (!tabDirty || !bytes || file.format !== "markdown") {
       return;
     }
     const timer = window.setTimeout(() => {
@@ -259,15 +265,9 @@ function DocumentHost({
         return;
       }
       const gen = editGenerations[file.fileId] ?? 0;
-      let snapshotBytes = bytes;
-      if (file.format === "markdown") {
-        const serialized = joinFrontMatter(frontMatter, markdownBody);
-        snapshotBytes = encodeMarkdownUtf8(serialized);
-      }
-      // DOCX: do not call export() in background — v2 save bridge can dispose the host.
-      if (file.format === "docx") {
-        return;
-      }
+      const snapshotBytes = encodeMarkdownUtf8(
+        joinFrontMatter(frontMatter, markdownBody),
+      );
       void writeRecoverySnapshot(file.fileId, snapshotBytes, gen);
     }, 2000);
     return () => window.clearTimeout(timer);
@@ -425,6 +425,10 @@ function DocumentHost({
   ]);
 
   useEffect(() => {
+    if (pdfSave) {
+      onRegisterSaveHandler?.(pdfSave.save);
+      return () => onRegisterSaveHandler?.(null);
+    }
     if (file.format !== "markdown" && file.format !== "docx") {
       return;
     }
@@ -440,7 +444,7 @@ function DocumentHost({
     };
     onRegisterSaveHandler?.(handler);
     return () => onRegisterSaveHandler?.(null);
-  }, [file.format, onRegisterSaveHandler, saveDocx, saveMarkdown]);
+  }, [file.format, onRegisterSaveHandler, pdfSave, saveDocx, saveMarkdown]);
 
   useEffect(() => {
     if (!isActive || file.format !== "markdown") {
@@ -460,16 +464,6 @@ function DocumentHost({
     onRegisterMarkdownExport,
   ]);
 
-  const savePdfBytes = async (pdfBytes: Uint8Array) => {
-    pdfBytesRef.current = pdfBytes;
-    const bumped = await notifyEdit(file.fileId);
-    setEditGeneration(file.fileId, bumped);
-    markDirty(true);
-    setTabStatus(file.fileId, "saving");
-    const result = await saveFileBytes(file.fileId, pdfBytes, bumped);
-    applySaveResult(result.ok, result.error, result.stillDirty);
-  };
-
   useEffect(() => {
     if (!isActive) {
       return;
@@ -485,12 +479,19 @@ function DocumentHost({
         return docxExportRef.current.exportDocx();
       }
       if (file.format === "pdf") {
-        return pdfBytesRef.current;
+        return pdfSave?.bytes() ?? null;
       }
       return null;
     });
     return () => onRegisterBytesGetter?.(null);
-  }, [file.format, frontMatter, isActive, markdownBody, onRegisterBytesGetter]);
+  }, [
+    file.format,
+    frontMatter,
+    isActive,
+    markdownBody,
+    onRegisterBytesGetter,
+    pdfSave,
+  ]);
 
   if (error) {
     return (
@@ -547,7 +548,7 @@ function DocumentHost({
           />
         </Suspense>
       ) : null}
-      {file.format === "pdf" ? (
+      {pdfSave ? (
         <Suspense fallback={<p>{t(locale, "loading")}</p>}>
           <EngineMounted phase="pdf_mounted" />
           <PdfSpike
@@ -561,7 +562,7 @@ function DocumentHost({
             onFindCount={isActive ? onFindCount : undefined}
             onOutlineChange={onOutlineChange}
             onRegisterOutlineNavigator={onRegisterOutlineNavigator}
-            onSaveIncremental={(pdf) => void savePdfBytes(pdf)}
+            pdfSave={pdfSave}
             onExportCopy={onPdfExportCopy}
             showThumbnails={showPdfThumbnails}
             thumbHost={thumbHost}

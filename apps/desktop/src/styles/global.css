@@ -295,6 +295,11 @@ button {
   justify-content: center;
 }
 
+.pdf-toolbar button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .pdf-toolbar button[aria-pressed="true"] {
   background: var(--bg);
   border-color: var(--text);
