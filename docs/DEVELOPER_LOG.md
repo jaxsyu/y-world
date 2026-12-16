@@ -4,6 +4,26 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ---
 
+## 2026-12-16 — 预览模式第一期完成 macOS 验收
+
+用户确认第一期完结。版本 `0.2.3-beta`，最低 macOS 15.0。验收环境为 Apple M1、macOS 15.8.4 arm64。已在本机安装，Developer ID 签名与公证继续暂缓。见[发布核验](./RELEASE_macOS.md)和[原生性能对照](./PREVIEW_RELEASE_BASELINE.md)。
+
+- `75e57a7` 同步桌面与 Tauri 版本，设定最低系统版本。最终安装包已核对应用标识、架构、系统版本、临时签名和四类文件关联。早期 DMG 不包含最终 Dock 改动。
+- `2cddff3` 让 Markdown 预览复用编辑器的可折叠大纲，保留原有编号，单击标题跳转。PDF 缩略图独立维护样式。导航测试等待按需 PDF 模块加载完毕，并断言二进制读取使用目标会话。
+- `7d7497a` 接入 macOS 默认应用、Dock 菜单和最近文稿。首次启动先询问系统关联，再按文档类型询问打开方式。系统设置、标签同步和 Dock 动作命令仅主窗口可用。新增原生桥接使用系统 AppKit 和 UniformTypeIdentifiers。
+- Dock「打开…」优先复用会话，新 Markdown 和 PDF 进入预览。修复无文档窗口时面板挂到隐藏辅助窗口、取消或关掉预览后无法唤起编辑器的问题。两条路径均用合成样本实测。最近文稿由系统显示，首次升级带入最多 10 项。正式应用退出后两次实测均为 10 项。
+- 早期测试期间，三种扩展名的系统关联记录曾指向临时包，原因未确定。经授权恢复并复核原应用路径，临时标识残留为 0。此后测试包禁止申请关联，首次默认不勾选。关联写入和拒绝分支使用模拟接口验证。清空最近文稿的实机测试被自动审批拦截，改用内存模拟验证单条移除与清空后不重新导入。
+- 提交前复核通过。桌面端 `pnpm typecheck`、`pnpm lint`、`pnpm test`（258 项）、`pnpm build:vite`、`pnpm check:chunks` 均通过，保留一条既有 Markdown Fast Refresh 警告。`cargo test --offline --locked` 通过 74 项，2 项忽略。`cargo clippy --offline --locked --all-targets -- -D warnings` 通过。预览静态入口 gzip 69,840 B，保留原预算。
+- 继续搁置 PDF 表单外观缺失和过期两项问题。正式分发前仍需从最终提交重建镜像，完成隔离账户中的默认应用、安装和升级验证。Windows 未验收。
+
+## 2026-12-16 — macOS 日常试用通过，独立内测包完成发布前检查
+
+用户确认基于 `ac98fc2` 的 Yworld Daily 日常试用未发现问题。发布前检查使用同一提交单独构建的 Yworld RC，保留四种文件关联声明。未修改产品代码、版本号、正式安装、系统默认应用或日常试用包。未发布。
+
+- Apple M1、macOS 15.8.4 arm64。pnpm typecheck、lint、test、Tauri release 构建、两份入口依赖检查、check:chunks、cargo test、严格 Clippy 通过。前端 254 项，Rust 常规 68 项，另跑两项 macOS 系统目录测试通过。保留既有 Markdown lint 警告。
+- 通过本地临时签名、DMG 制作与安装副本校验。实测访达「打开方式」选择 PDF、首次询问去重、偏好跨重启、多文件、已有会话聚焦、编辑与批注交接、关闭窗口、无窗口重新激活、损坏文件重试和外部应用失效回退。已退出并注销独立测试包，四类默认应用和六份样本未变。
+- 同步中英文 README、开发说明中的预览流程和[发布核验记录](./RELEASE_macOS.md)。本机同账户隔离副本未覆盖全新用户、默认双击、正式升级、Developer ID 签名或公证。系统版本声明与实测边界仍需发布前确认。
+
 ## 2026-12-16 — Dock 图标大小与圆角通过验收，完成原生性能对照
 
 用户确认图标大小和圆角通过验收，授权本地提交。高风险，涉及原有应用包写入路径。见[发布说明 §6](./RELEASE_macOS.md#6-应用图标macos-dock)和[原生性能对照](./PREVIEW_RELEASE_BASELINE.md)。
