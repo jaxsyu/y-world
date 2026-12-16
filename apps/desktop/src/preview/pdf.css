@@ -131,7 +131,22 @@
 #pdf-thumbs > div {
   position: relative;
 }
+#pdf-thumbs button[aria-current="true"] {
+  background: var(--sidebar-active);
+  font-weight: 600;
+}
+#pdf-thumbs span {
+  font-size: 11px;
+  color: var(--sidebar-muted);
+  min-width: 1.6em;
+}
 #pdf-thumbs button {
+  text-align: left;
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 7px 10px;
+  color: var(--sidebar-text);
   position: absolute;
   display: grid;
   grid-template-rows: 118px 16px;

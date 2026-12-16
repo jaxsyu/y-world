@@ -158,6 +158,9 @@ it("boots via the preview handshake, searches across markup and clears on naviga
   expect(signal.aborted).toBe(false);
   get("forward").click();
   await vi.waitFor(() => expect(get("status").textContent).toContain("PDF"));
+  // The loading message appears before the lazy PDF modules finish using the DOM.
+  await vi.dynamicImportSettled();
+  expect(calls).toHaveBeenCalledWith("read_file_bytes", { fileId: "two" });
   expect(signal.aborted).toBe(true);
   scheduled.mockRestore();
   expect(old.querySelector("mark")).toBeNull();

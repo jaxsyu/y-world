@@ -5,6 +5,7 @@ import { passthroughAssetUrl } from "@/features/markdown/markdown-asset-ref";
 import { linkKind, renderMarkdown } from "./render";
 import { clearMatches, findMatches } from "./find";
 import { scheduleExtensions } from "./extensions";
+import { renderOutline } from "./outline";
 import "./preview.css";
 
 interface Delivery {
@@ -333,20 +334,10 @@ function mount(result: ReturnType<typeof renderMarkdown>, revision: string) {
   copies = result.copies;
   front.hidden = result.frontMatter == null;
   front.querySelector("pre")!.textContent = result.frontMatter;
-  for (const item of result.outline) {
-    const link = document.createElement("button");
-    const number = document.createElement("span");
-    number.textContent = String(Number(item.target) + 1).padStart(2, "0");
-    link.append(number, item.title);
-    link.style.paddingLeft = 10 + 10 * (item.level - 1) + "px";
-    link.onclick = () => {
-      outline.querySelector("[aria-current]")?.removeAttribute("aria-current");
-      link.setAttribute("aria-current", "true");
-      jump(item.id);
-      if (innerWidth <= 680) toggleOutline(false);
-    };
-    outline.append(link);
-  }
+  renderOutline(outline, result.outline, (id) => {
+    jump(id);
+    if (innerWidth <= 680) toggleOutline(false);
+  });
   button("outline-toggle").disabled = !result.outline.length;
   toggleOutline(wantsOutline && !!result.outline.length);
   updateContent(() => article.replaceChildren(result.content));
