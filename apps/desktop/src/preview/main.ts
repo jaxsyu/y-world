@@ -247,6 +247,7 @@ async function showFile(id: string, fragment = "") {
   if (signal.aborted) return;
   el("name").textContent = document.title = meta.displayName;
   const pdf = meta.format === "pdf";
+  document.querySelector<HTMLElement>(".zoom")!.hidden = pdf;
   button("edit").textContent = pdf ? "进入批注" : "在 Yworld 中编辑";
   button("edit").disabled = button("more").disabled = false;
   button("find").disabled = meta.format !== "markdown";
@@ -255,7 +256,14 @@ async function showFile(id: string, fragment = "") {
   el("question").textContent =
     "以后从系统打开 " + (pdf ? "PDF" : "Markdown") + " 文件时";
   if (pdf) {
-    status("PDF 预览尚未开放，可点击「进入批注」阅读。");
+    status("正在加载 PDF…");
+    void import("./pdf")
+      .then(({ previewPdf }) => {
+        if (!signal.aborted) return previewPdf(id, article, signal, status);
+      })
+      .catch(() => {
+        if (!signal.aborted) status("无法加载 PDF 阅读器");
+      });
     return;
   }
   if (meta.format !== "markdown") {
@@ -535,7 +543,8 @@ document.addEventListener("keydown", (e) => {
   };
   if (typeof commands[key] === "string") {
     e.preventDefault();
-    button(commands[key]).click();
+    const target = button(commands[key]);
+    if (!target.closest("[hidden]")) target.click();
   }
 });
 

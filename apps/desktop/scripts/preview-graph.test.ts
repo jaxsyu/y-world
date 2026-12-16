@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { previewGraph } from "./preview-graph";
+import { checkReaderModule, pdfGraph, previewGraph } from "./preview-graph";
 
 function graph() {
   return {
@@ -82,4 +82,54 @@ it("rejects a PDF engine resource reached only from a nested lazy chunk", () => 
   const input = graph();
   input.deep.assets.push("assets/pdfium-deadbeef.wasm");
   expect(() => previewGraph(input)).toThrow(/forbidden/);
+});
+
+it("allows only a lazy bridge to the independent PDF build", () => {
+  const input = graph();
+  Object.assign(input.deep, { dynamicImports: ["/pdf-reader.js"] });
+  expect(() => previewGraph(input)).toThrow();
+  input.deep.modules = ["/src/preview/pdf.ts"];
+  expect(() => previewGraph(input)).not.toThrow();
+  input["preview.html"].imports.push("deep");
+  expect(() => previewGraph(input)).toThrow();
+});
+
+it.each([
+  "react",
+  "@embedpdf/plugin-actions",
+  "@embedpdf/plugin-page-edit",
+  "@embedpdf/plugin-annotation",
+  "@embedpdf/react",
+  "@tauri-apps/api",
+])("rejects %s in the reader compilation", (pkg) => {
+  expect(() =>
+    checkReaderModule(
+      "/node_modules/@embedpdf/engine/node_modules/" + pkg + "/index.js",
+    ),
+  ).toThrow();
+});
+
+it("checks nested PDF modules, missing assets, styles and editor chunks", () => {
+  const input = {
+    "src/preview/pdf/reader.ts": {
+      file: "pdf-reader.js",
+      dynamicImports: ["lazy"],
+      assets: ["assets/embedpdf-worker-a.js"],
+    },
+    lazy: {
+      file: "assets/pdf-reader-runtime-x.js",
+      assets: ["assets/embedpdf-x.wasm"],
+      css: [] as string[],
+    },
+  };
+  expect(pdfGraph(input).assets.size).toBe(2);
+  input.lazy.css.push("editor.css");
+  expect(() => pdfGraph(input)).toThrow();
+  input.lazy.css.pop();
+  input.lazy.assets.push("assets/vendor-react.js");
+  expect(() => pdfGraph(input)).toThrow();
+  input.lazy.assets = [];
+  expect(() => pdfGraph(input)).toThrow();
+  input.lazy.file = "assets/vendor-embedpdf-x.js";
+  expect(() => pdfGraph(input)).toThrow(/dependency/);
 });

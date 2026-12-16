@@ -4,6 +4,16 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ---
 
+## 2026-12-16 — 预览阶段 3A 的 PDF 首页和独立构建通过 macOS 验收
+
+风险档为高。用户批准独立构建、通用引擎只读使用和现有读取命令加固。没有新增依赖、命令或权限，未改 CSP、打开路由、保存、恢复和交接基线。
+
+- 只在 PDF 分支加载独立编译的 EmbedPDF 3.6.0，检查两份构建的模块、资源及动态导入。通用 Worker 内含编辑能力，预览只授予 `doc.open` 和 `doc.render`，不装配动作解释器、编辑插件和写回功能。3A 只绘制首页，跳过批注和表单。修复了 WASM 启动失败后 Worker 未退出的问题。
+- `read_file_bytes` 复核预览窗口、当前已投递的只读会话、实际目标和交接状态。PDF 限 64 MiB，核对打开时的大小、摘要后返回二进制。主窗口继续接收 JSON 数组。
+- 用户确认独立调试包 Yworld 3A 的 6 项验收通过。复查 7 个合成样本的 SHA-256 全部一致。原生日志记录了二进制响应、首页完成、损坏与加密提示和主窗口交接后关闭预览。无窗口 WKWebView 和离线 Chrome 的模拟 IPC 测试均确认普通、复杂 Markdown 未请求 PDF 资源。
+- Vitest 36 个文件共 190 项，Rust 常规 66 项通过，2 项系统应用发现测试未重跑。严格 Clippy、lint、类型检查、构建、入口隔离、分块、相关格式及差异检查通过，保留已有 Fast Refresh 警告。
+- Apple M1、macOS 15.8.4 arm64，调试包内 Vite 生产构建取样 1 次，静态 JS 218,318 B，gzip 69,587 B。Chrome 159 模拟 IPC，20,319 字节两页 PDF，3 组新进程首次导航及同页再次导航至画布完成后两帧，中位数分别为 317.5 和 279.9 ms。单页、双页渲染进程 RSS 合计中位数约 352、640 MiB，含共享内存重复计数。未测原生性能对照、release、macOS 12 或 Windows。
+
 ## 2026-12-16 — 预览阶段 2F 的 Markdown 实时刷新、位置恢复和编辑交接通过 macOS 验收
 
 风险档为高，分支 `feature/preview-mode`。用户批准新增异步命令 `preview_refresh` 及预览专用权限 `allow-preview-refresh`，另行批准将保存基线修正限定于 Markdown 交接。未增加依赖，未改 PDF 交接、指纹算法、写入、冲突判定或恢复快照。

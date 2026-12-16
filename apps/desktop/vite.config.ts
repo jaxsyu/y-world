@@ -2,6 +2,7 @@ import { execSync } from "node:child_process";
 import path from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { buildPdfReader } from "./scripts/build-pdf-reader.ts";
 import { previewGraph } from "./scripts/preview-graph.ts";
 
 const host = process.env.TAURI_DEV_HOST;
@@ -43,6 +44,18 @@ export default defineConfig({
     {
       name: "check-preview-modules",
       apply: "build",
+      enforce: "pre",
+      resolveId(source, importer) {
+        if (
+          source === "./pdf/reader" &&
+          importer?.endsWith("/src/preview/pdf.ts")
+        )
+          return { id: "/pdf-reader.js", external: "absolute" };
+      },
+      async writeBundle(options) {
+        if (!options.dir) throw new Error("missing output directory");
+        await buildPdfReader(options.dir);
+      },
       generateBundle(_, bundle) {
         const chunks = Object.values(bundle).filter((item) => item.type === "chunk");
         const entry = chunks.find((chunk) => chunk.isEntry && chunk.name === "preview");

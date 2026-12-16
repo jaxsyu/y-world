@@ -65,7 +65,7 @@ alwaysApply: true
 
 ## 预览模式约束（阶段 1 起生效）
 
-- 预览入口不得依赖主应用的块（React、Zustand、Milkdown、CodeMirror、SuperDoc、EmbedPDF 及 `vendor-*`），构建检查必须保持通过。
+- 预览入口不得依赖主应用的块（React、Zustand、Milkdown、CodeMirror、SuperDoc、主窗口 EmbedPDF 及 `vendor-*`）。Markdown 的静态及按需渲染不得请求 PDF 资源。仅 PDF 分支可按需加载独立构建的只读阅读器，允许通用 EmbedPDF 引擎、字体、Worker 和 WASM，显式限定阅读权限，不装配动作解释器、编辑插件或写回功能。两份构建的依赖检查和原有入口预算必须保持通过。
 - 预览窗口不得持有任何写类权限；预览会话为只读，Rust 侧拒绝写命令。
 - 预览窗口读取本地资源只走自定义协议（原因见 `yworld.mdc` 的 asset 规则）。
 - 预览中的链接只在用户点击后处理；本地目标仅限 `.md`、`.markdown`、`.pdf`，其他类型不交给系统打开器。

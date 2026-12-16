@@ -112,17 +112,26 @@ pub async fn pick_open_files(
 }
 
 #[tauri::command]
-pub fn read_file_bytes(
+pub async fn read_file_bytes(
     window: WebviewWindow,
     state: State<'_, AppState>,
     file_id: String,
-) -> Result<Vec<u8>, String> {
-    if !crate::shell::preview_owns_file(window.app_handle(), window.label(), &file_id) {
-        return Err("not allowed".to_string());
+) -> Result<tauri::ipc::InvokeResponseBody, String> {
+    use tauri::ipc::IpcResponse;
+    if window.label() != "main" {
+        return tauri::async_runtime::spawn_blocking(move || {
+            crate::shell::reader::read_preview_bytes(&window, &file_id)
+        })
+        .await
+        .map_err(|_| "unavailable".to_string())?
+        .map_err(str::to_string);
     }
+    // Keep the editor's existing number[] contract, including pending handoffs.
     state
         .sessions
         .read_bytes(&file_id)
+        .map_err(|e| e.to_string())?
+        .body()
         .map_err(|e| e.to_string())
 }
 

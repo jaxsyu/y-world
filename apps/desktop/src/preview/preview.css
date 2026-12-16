@@ -451,3 +451,10 @@ mark[data-find].current {
     box-shadow: 0 10px 16px #0001;
   }
 }
+
+article > canvas {
+  display: block;
+  width: 100%;
+  background: white;
+  box-shadow: 0 2px 12px rgb(0 0 0 / 14%);
+}

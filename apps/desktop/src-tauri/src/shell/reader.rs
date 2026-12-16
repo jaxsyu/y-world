@@ -34,6 +34,62 @@ pub(super) fn document(window: &WebviewWindow, id: &str) -> Result<PathBuf> {
     state.sessions.path_for_session(id).map_err(|_| DENIED)
 }
 
+// Bound the single-buffer PDF spike. Do not hold either shell or session
+// locks over disk I/O. Recheck delivery, target and handoff before replying.
+const PDF_LIMIT: u64 = 64 * 1024 * 1024;
+
+pub(crate) fn read_preview_bytes(
+    window: &WebviewWindow,
+    id: &str,
+) -> Result<tauri::ipc::InvokeResponseBody> {
+    let current = || external_apps::current(window, id);
+    let path = current()?;
+    let state = window.state::<AppState>();
+    let meta = state.sessions.peek_meta(id).map_err(|_| DENIED)?;
+    read_checked(&path, &meta, current)
+}
+
+fn read_checked(
+    path: &Path,
+    meta: &crate::file_service::OpenedFileDto,
+    current: impl FnOnce() -> Result<PathBuf>,
+) -> Result<tauri::ipc::InvokeResponseBody> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    use tauri::ipc::{InvokeResponseBody, IpcResponse};
+
+    if DocumentFormat::from_path(path) != meta.format || !allowed(path) {
+        return Err(DENIED);
+    }
+    let pdf = meta.format == DocumentFormat::Pdf;
+    if pdf && meta.size_bytes > PDF_LIMIT {
+        return Err("pdf-too-large");
+    }
+    let file = std::fs::File::open(path).map_err(|_| DENIED)?;
+    let info = file.metadata().map_err(|_| DENIED)?;
+    if !info.is_file() || (pdf && info.len() != meta.size_bytes) {
+        return Err(DENIED);
+    }
+    let mut bytes = Vec::new();
+    file.take(if pdf { meta.size_bytes + 1 } else { u64::MAX })
+        .read_to_end(&mut bytes)
+        .map_err(|_| DENIED)?;
+    if pdf
+        && (bytes.len() as u64 != meta.size_bytes
+            || format!("{:x}", Sha256::digest(&bytes)) != meta.fingerprint.sha256)
+    {
+        return Err(DENIED);
+    }
+    if current()? != path {
+        return Err(DENIED);
+    }
+    if pdf {
+        Ok(InvokeResponseBody::Raw(bytes))
+    } else {
+        bytes.body().map_err(|_| DENIED)
+    }
+}
+
 #[derive(Deserialize, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
 pub enum Action {
@@ -504,6 +560,45 @@ fn answer(
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn preview_pdf_is_binary_and_rechecks_owner_target_and_opened_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = crate::file_service::FileSessionStore::new(dir.path().join("backups"));
+        let path = dir.path().join("sample.pdf");
+        fs::write(&path, b"%PDF-a").unwrap();
+        let mut meta = sessions.open_preview(path.clone()).unwrap();
+        let current = || Ok(path.clone());
+        assert!(matches!(read_checked(&path, &meta, current),
+            Ok(tauri::ipc::InvokeResponseBody::Raw(data)) if data == b"%PDF-a"));
+        assert!(read_checked(&path, &meta, || Err(DENIED)).is_err());
+        assert!(read_checked(&path, &meta, || Ok(path.with_extension("md"))).is_err());
+        fs::write(&path, b"%PDF-b").unwrap();
+        assert!(read_checked(&path, &meta, current).is_err());
+        fs::write(&path, b"%PDF-longer").unwrap();
+        assert!(read_checked(&path, &meta, current).is_err());
+        fs::remove_file(&path).unwrap();
+        assert!(read_checked(&path, &meta, current).is_err());
+        meta.size_bytes = PDF_LIMIT + 1;
+        assert!(matches!(
+            read_checked(&path, &meta, current),
+            Err("pdf-too-large")
+        ));
+    }
+
+    #[test]
+    fn preview_markdown_retains_json_and_rejects_disguised_formats() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = crate::file_service::FileSessionStore::new(dir.path().join("backups"));
+        let path = dir.path().join("sample.md");
+        fs::write(&path, b"A").unwrap();
+        let meta = sessions.open_preview(path.clone()).unwrap();
+        assert!(matches!(read_checked(&path, &meta, || Ok(path.clone())),
+            Ok(tauri::ipc::InvokeResponseBody::Json(data)) if data == "[65]"));
+        let other = path.with_extension("pdf");
+        fs::write(&other, b"A").unwrap();
+        assert!(read_checked(&other, &meta, || Ok(other.clone())).is_err());
+    }
 
     #[test]
     fn history_only_commits_successful_visits_and_clears_forward_branch() {
