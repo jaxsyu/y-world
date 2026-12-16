@@ -64,9 +64,14 @@ try {
 } catch {
   setZoom(100);
 }
-button("minus").onclick = () => setZoom(zoom - 10);
-button("plus").onclick = () => setZoom(zoom + 10);
-button("reset").onclick = () => setZoom(100);
+let pdfZoom: ((step: number) => void) | undefined;
+function adjustZoom(step: number) {
+  if (pdfZoom) pdfZoom(step);
+  else setZoom(step ? zoom + step : 100);
+}
+button("minus").onclick = () => adjustZoom(-10);
+button("plus").onclick = () => adjustZoom(10);
+button("reset").onclick = () => adjustZoom(0);
 
 let found = { matches: [] as HTMLElement[][], truncated: false };
 let current = -1;
@@ -218,6 +223,8 @@ async function askOnFirstFrame(id: string) {
 function disposePage() {
   closeMenu();
   page.abort();
+  pdfZoom = undefined;
+  el("reset").textContent = zoom + "%";
   content.abort();
   warning("");
   closeSearch();
@@ -259,7 +266,10 @@ async function showFile(id: string, fragment = "") {
     status("正在加载 PDF…");
     void import("./pdf")
       .then(({ previewPdf }) => {
-        if (!signal.aborted) return previewPdf(id, article, signal, status);
+        if (!signal.aborted)
+          return previewPdf(id, article, signal, status, (fn) => {
+            pdfZoom = fn;
+          });
       })
       .catch(() => {
         if (!signal.aborted) status("无法加载 PDF 阅读器");

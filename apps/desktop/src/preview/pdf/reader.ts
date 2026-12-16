@@ -1,50 +1,92 @@
 import { localEngine, resolveDefaultWasmSource } from "@embedpdf/engine";
 import workerUrl from "@embedpdf/engine/workers/embedpdf-worker.js?url";
 
-// The document handle never crosses this boundary. No viewer, action
-// interpreter, editor plugins or IPC in the standalone PDF build.
-export async function firstPage(bytes: ArrayBuffer, signal: AbortSignal) {
+// The caller gets only page geometry and rasterization. No document handle,
+// action interpreter, editor plugins or IPC in this independent build.
+export async function openReader(bytes: ArrayBuffer, signal: AbortSignal) {
   const wasm = await resolveDefaultWasmSource({});
   signal.throwIfAborted();
   const worker = new Worker(workerUrl, { type: "module" });
-  // If boot fails before the transport attaches, destroy() alone does
-  // not terminate a caller-supplied Worker.
+  let engine: ReturnType<typeof localEngine>;
   try {
-    const engine = localEngine({ ...wasm, worker, encoderWorker: false });
-    const stop = () => {
-      worker.terminate();
-      void engine.destroy().catch(() => {});
-    };
-    signal.addEventListener("abort", stop, { once: true });
+    engine = localEngine({ ...wasm, worker, encoderWorker: false });
+  } catch (error) {
+    worker.terminate();
+    throw error;
+  }
+  let close: (() => Promise<void>) | undefined;
+  let disposed = false;
+  const dispose = async () => {
+    if (disposed) return;
+    disposed = true;
+    signal.removeEventListener("abort", stop);
+    // Boot or a document operation may never settle. A caller-owned Worker
+    // must also be terminated when the engine has no attached transport.
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<void>((resolve) => {
+      deadline = setTimeout(resolve, 250);
+    });
     try {
-      const doc = await engine.open(
-        { kind: "bytes", bytes },
-        { scope: ["doc.open", "doc.render"] },
-      );
       try {
-        if (doc.security.passwordPrompt.state === "required") return null;
-        const { pages, pageCount } = await doc.pages.list();
-        const first = pages[0];
-        if (!first) throw new Error("empty PDF");
-        const { width, height } = first.size;
-        const longest = Math.max(width, height);
-        if (!(Math.min(width, height) > 0 && Number.isFinite(longest)))
-          throw new Error("invalid page size");
-        // Cap the longer edge, including landscape and unusually tall crops.
-        const raster = await doc.page(first.ref).render.raw({
-          viewport: { kind: "scale", scale: 2048 / longest },
-          includeAnnotations: false,
-          includeFormFields: false,
-        });
-        return { raster, pageCount };
+        if (close) await Promise.race([close(), limit]);
       } finally {
-        if (!signal.aborted) await doc.close();
+        await Promise.race([engine.destroy(), limit]);
       }
     } finally {
-      signal.removeEventListener("abort", stop);
-      await engine.destroy();
+      clearTimeout(deadline);
+      worker.terminate();
     }
-  } finally {
-    worker.terminate();
+  };
+  const stop = () => void dispose().catch(() => {});
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    const doc = await engine.open(
+      { kind: "bytes", bytes },
+      { scope: ["doc.open", "doc.render"] },
+    );
+    signal.throwIfAborted();
+    close = () => doc.close();
+    if (doc.security.passwordPrompt.state === "required") {
+      await dispose();
+      return null;
+    }
+    const { pages } = await doc.pages.list();
+    signal.throwIfAborted();
+    if (!pages.length) throw new Error("empty PDF");
+    const ratios = pages.map(({ size, rotation }) => {
+      const { width, height } = size;
+      const ratio =
+        rotation === 90 || rotation === 270 ? width / height : height / width;
+      if (!(width > 0 && height > 0 && ratio > 0 && ratio <= 3072))
+        throw new Error("invalid page size");
+      return ratio;
+    });
+    return {
+      ratios,
+      async render(index: number, width: number, job: AbortSignal) {
+        signal.throwIfAborted();
+        job.throwIfAborted();
+        const page = pages[index];
+        const raster = await doc
+          .page(page.ref)
+          .render.raw({
+            viewport: { kind: "width", width },
+            rotation: page.rotation,
+            includeAnnotations: false,
+            includeFormFields: false,
+          })
+          .abortWith(job);
+        if (raster.stride !== raster.width * 4)
+          throw new Error("unexpected page stride");
+        return new ImageData(
+          new Uint8ClampedArray(raster.data),
+          raster.width,
+          raster.height,
+        );
+      },
+    };
+  } catch (error) {
+    await dispose();
+    throw error;
   }
 }

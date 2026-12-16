@@ -4,6 +4,14 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ---
 
+## 2026-12-16 — 预览阶段 3B 的 PDF 连续阅读通过 macOS 验收
+
+风险档为中。只改预览入口、阅读视图、独立阅读器和测试。沿用 3A 权限、构建隔离和交接。
+
+- 混合尺寸与旋转页面按阅读区布局，支持连续滚动、跳页和 50% 至 250% 缩放。只保留视口和相邻页画布，切换时取消过期任务，限时释放 Worker。单页光栅目标上限为 400 万像素、长边 3072 像素，高倍缩放可能降低清晰度。批注和表单层暂不显示。
+- 用户确认 Yworld 3B 独立调试包验收通过。复查全部 8 个样本的 SHA-256 一致。原生日志记录了渲染、错误、加密和交接关闭。离线 Chrome 159 模拟 IPC 验证 120 页混排、滚动、跳转、缩放、深色、多窗口、失败重试及清理。无窗口 WKWebView 跳到第 58 页并放大成功。两者的普通和复杂 Markdown 均未请求 PDF 资源。
+- pnpm lint、typecheck、test、build:vite、check:chunks、相关格式及差异检查通过，38 个文件 200 项测试，保留既有 Fast Refresh 警告。Apple M1、macOS 15.8.4 arm64，调试包内 Vite 生产构建取样 1 次，静态 JS 218,432 B，gzip 69,633 B。未重跑 Rust 单测和 Clippy，未测原生性能、release、macOS 12 或 Windows。
+
 ## 2026-12-16 — 预览阶段 3A 的 PDF 首页和独立构建通过 macOS 验收
 
 风险档为高。用户批准独立构建、通用引擎只读使用和现有读取命令加固。没有新增依赖、命令或权限，未改 CSP、打开路由、保存、恢复和交接基线。

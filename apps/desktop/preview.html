@@ -20,6 +20,12 @@
       </button>
       <button id="back" title="后退" aria-label="后退" disabled>‹</button>
       <button id="forward" title="前进" aria-label="前进" disabled>›</button>
+      <div id="pdf-pages" role="group" aria-label="PDF 翻页" hidden>
+        <button id="pdf-prev" aria-label="上一页" title="上一页">↑</button>
+        <input id="pdf-number" inputmode="numeric" aria-label="跳转到页" />
+        <span id="pdf-total"></span>
+        <button id="pdf-next" aria-label="下一页" title="下一页">↓</button>
+      </div>
       <strong id="name">Yworld</strong>
       <button id="find" title="查找 (⌘F)" aria-label="查找">
         <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -27,6 +33,7 @@
           <path d="m12 12 5 5" />
         </svg>
       </button>
+      <span id="pdf-layers" hidden>不含批注和表单</span>
       <div class="zoom">
         <button id="minus" aria-label="缩小">−</button
         ><button id="reset" title="恢复原始大小">100%</button

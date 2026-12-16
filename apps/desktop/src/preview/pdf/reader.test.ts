@@ -1,6 +1,6 @@
 import { localEngine, resolveDefaultWasmSource } from "@embedpdf/engine";
 import { afterEach, expect, it, vi } from "vitest";
-import { firstPage } from "./reader";
+import { openReader } from "./reader";
 
 vi.mock("@embedpdf/engine", () => ({
   resolveDefaultWasmSource: vi.fn(async () => ({ wasmUrl: "/local.wasm" })),
@@ -20,12 +20,22 @@ function setup() {
       terminate = terminate;
     },
   );
-  const raw = vi.fn(async () => ({}));
+  const raw = vi.fn(() => ({
+    abortWith: async () => ({
+      width: 1,
+      height: 1,
+      stride: 4,
+      data: new ArrayBuffer(4),
+    }),
+  }));
+  vi.stubGlobal("ImageData", class {});
   const doc = {
     security: { passwordPrompt: { state: "none" } },
     pages: {
       list: async () => ({
-        pages: [{ ref: "one", size: { width: 1024, height: 512 } }],
+        pages: [
+          { ref: "one", rotation: 90, size: { width: 1024, height: 512 } },
+        ],
         pageCount: 2,
       }),
     },
@@ -42,21 +52,28 @@ function setup() {
   return { engine, doc, terminate, raw };
 }
 
-it("opens with explicit read scopes and closes after the first raster", async () => {
+it("opens with read scopes and retains the worker until navigation", async () => {
   const { engine, doc, terminate, raw } = setup();
   const bytes = new ArrayBuffer(5);
-  const result = await firstPage(bytes, new AbortController().signal);
+  const controller = new AbortController();
+  const result = await openReader(bytes, controller.signal);
   expect(engine.open).toHaveBeenCalledWith(
     { kind: "bytes", bytes },
     { scope: ["doc.open", "doc.render"] },
   );
-  expect(result?.pageCount).toBe(2);
+  expect(result?.ratios).toEqual([2]);
+  expect(raw).not.toHaveBeenCalled();
+  await result?.render(0, 800, controller.signal);
   expect(doc.page).toHaveBeenCalledWith("one");
   expect(raw).toHaveBeenCalledWith({
-    viewport: { kind: "scale", scale: 2 },
+    viewport: { kind: "width", width: 800 },
+    rotation: 90,
     includeAnnotations: false,
     includeFormFields: false,
   });
+  expect(doc.close).not.toHaveBeenCalled();
+  controller.abort();
+  await vi.waitFor(() => expect(terminate).toHaveBeenCalledOnce());
   expect(doc.close).toHaveBeenCalledOnce();
   expect(engine.destroy).toHaveBeenCalledOnce();
   expect(terminate).toHaveBeenCalledOnce();
@@ -66,7 +83,7 @@ it("terminates even when WASM initialization fails before transport attachment",
   const { engine, terminate } = setup();
   engine.open.mockRejectedValueOnce(new Error("boot"));
   await expect(
-    firstPage(new ArrayBuffer(0), new AbortController().signal),
+    openReader(new ArrayBuffer(0), new AbortController().signal),
   ).rejects.toThrow("boot");
   expect(terminate).toHaveBeenCalledOnce();
   expect(engine.destroy).toHaveBeenCalledOnce();
@@ -80,7 +97,23 @@ it("does not start a Worker after a late WASM resolution", async () => {
     return {};
   });
   await expect(
-    firstPage(new ArrayBuffer(0), controller.signal),
+    openReader(new ArrayBuffer(0), controller.signal),
   ).rejects.toThrow();
   expect(localEngine).not.toHaveBeenCalled();
+});
+
+it("releases a worker even when closing a document stalls", async () => {
+  vi.useFakeTimers();
+  try {
+    const { engine, doc, terminate } = setup();
+    doc.close.mockReturnValue(new Promise(() => {}));
+    const controller = new AbortController();
+    await openReader(new ArrayBuffer(1), controller.signal);
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(260);
+    expect(engine.destroy).toHaveBeenCalledOnce();
+    expect(terminate).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
 });
