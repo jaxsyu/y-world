@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -15,6 +16,7 @@ import {
   type ThemeMode,
 } from "@/app/theme";
 import { loadLocale, saveLocale, t, type Locale } from "@/app/i18n";
+import { connectDock, syncDockTabs } from "@/app/dock";
 import { EditorHandoff, focusEditor } from "@/app/editor-handoff";
 import { useAppStore } from "@/app/store";
 import {
@@ -364,6 +366,18 @@ export function AppShell() {
       setNotice(t(locale, "createFailed"));
     }
   }, [locale, openPaths]);
+
+  const dockEnabled = navigator.platform.startsWith("Mac") && !previewSpikeShell();
+  const dockIds = useAppStore(
+    useShallow((state) => state.tabs.map((tab) => tab.fileId)),
+  );
+  useEffect(() => {
+    if (dockEnabled) void syncDockTabs(dockIds, locale === "en").catch(() => {});
+  }, [dockEnabled, dockIds, locale]);
+
+  useEffect(() => {
+    if (dockEnabled) return connectDock(createMarkdown);
+  }, [dockEnabled, createMarkdown]);
 
   const registerFormat = useCallback((api: MarkdownFormatApi | null) => {
     setMarkdownFormat(api);

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sync-dock-tabs"
+description = "Enables the sync_dock_tabs command without any pre-configured scope."
+commands.allow = ["sync_dock_tabs"]
+
+[[permission]]
+identifier = "deny-sync-dock-tabs"
+description = "Denies the sync_dock_tabs command without any pre-configured scope."
+commands.deny = ["sync_dock_tabs"]

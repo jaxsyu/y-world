@@ -2615,6 +2615,32 @@ button.ws-save {
   }
 }
 
+.system-defaults > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+  gap: 12px;
+  font-size: 13px;
+}
+.system-defaults button {
+  font: inherit;
+  background: var(--bg-elevated);
+  color: var(--text);
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.system-defaults button:hover { background: var(--sidebar-hover); }
+.system-defaults button:disabled { opacity: 0.5; cursor: default; }
+.system-defaults small {
+  display: block;
+  color: var(--text-muted);
+  line-height: 1.5;
+  margin: 4px 0 18px;
+}
+
 .open-preferences fieldset {
   display: flex;
   gap: 10px;

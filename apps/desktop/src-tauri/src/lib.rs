@@ -116,6 +116,12 @@ fn run_app(spike: bool) {
             shell::reader::preview_external,
             shell::reader::preview_image,
             shell::reader::preview_prompt,
+            #[cfg(target_os = "macos")]
+            shell::macos::system_defaults,
+            #[cfg(target_os = "macos")]
+            shell::macos::sync_dock_tabs,
+            #[cfg(target_os = "macos")]
+            shell::macos::take_dock_actions,
             shell::reader::get_open_preferences,
             shell::preview_ready,
             shell::preview_show,
@@ -134,6 +140,9 @@ fn run_app(spike: bool) {
                 perf::record("ready");
                 #[cfg(all(target_os = "macos", not(debug_assertions)))]
                 macos_dock_icon::apply();
+                #[cfg(target_os = "macos")]
+                shell::macos::start(app);
+                #[cfg(not(target_os = "macos"))]
                 shell::on_ready(app);
             }
             #[cfg(target_os = "macos")]

@@ -1,6 +1,8 @@
 //! Preview and main window lifecycle. Paths are not logged.
 
 mod handoff;
+#[cfg(target_os = "macos")]
+pub mod macos;
 pub mod reader;
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -139,6 +141,10 @@ struct ShellInner {
     book: WindowBook,
     slots: HashMap<String, HandshakeSlot>,
     visible: HashSet<String>,
+    #[cfg(target_os = "macos")]
+    editor_tabs: Vec<String>,
+    #[cfg(target_os = "macos")]
+    dock_actions: Vec<String>,
     prefs: OpenPreferences,
     prefs_path: PathBuf,
     handoffs: VecDeque<handoff::Wait>,
@@ -203,12 +209,24 @@ pub fn on_ready(app: &AppHandle) {
     }
 }
 
+// AppKit counts auxiliary windows too. They cannot replace the editor.
+fn should_reopen_main(has_visible_windows: bool, webview_count: usize) -> bool {
+    !has_visible_windows || webview_count == 0
+}
+
 pub fn on_reopen(app: &AppHandle, has_visible_windows: bool) {
     shell_log(&format!(
         "reopen has_visible={}",
         u8::from(has_visible_windows)
     ));
-    if !has_visible_windows {
+    if !READY.load(Ordering::SeqCst) {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    if macos::focus_dock_panel() {
+        return;
+    }
+    if should_reopen_main(has_visible_windows, app.webview_windows().len()) {
         let _ = create_main(app, "reopen");
     }
 }
@@ -399,6 +417,8 @@ fn open_preview_window(app: &AppHandle, path: PathBuf, start: PreviewStart) {
             drop(inner);
             if build_preview(app, &label).is_err() {
                 shell_log("preview_window_failed");
+            } else {
+                let _ = sessions.recents.add(&path);
             }
         }
         Err(_) => open_error_window(app, "无法打开文件"),
@@ -427,6 +447,8 @@ fn build_preview(app: &AppHandle, label: &str) -> Result<(), ()> {
         .visible(false)
         .build()
         .map_err(|_| ())?;
+    #[cfg(target_os = "macos")]
+    macos::prepare_window(&window);
     apply_theme_background(&window);
     arm_show_timeout(app.clone(), label.to_string());
     shell_log(&format!("preview_window_created label={label}"));
@@ -497,6 +519,7 @@ fn focus_existing_preview(app: &AppHandle, path: &Path) {
         .map(str::to_string);
     if let Some(label) = label {
         if let Some(window) = app.get_webview_window(&label) {
+            let _ = window.unminimize();
             let _ = window.show();
             let _ = window.set_focus();
             shell_log("preview_focus");
@@ -524,6 +547,7 @@ fn open_in_main(app: &AppHandle, path: PathBuf) {
         return;
     };
     if app.get_webview_window("main").is_some() {
+        let _ = sessions.recents.add(&path);
         let _ = app.emit_to("main", "editor-focus", dto.file_id);
     } else {
         sessions
@@ -562,6 +586,7 @@ pub fn should_keep_running(code_some: bool, window_count: usize) -> bool {
 
 fn create_main(app: &AppHandle, reason: &str) -> Result<(), ()> {
     if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
         shell_log(&format!("main_focus reason={reason}"));
@@ -575,10 +600,12 @@ fn create_main(app: &AppHandle, reason: &str) -> Result<(), ()> {
         .find(|window| window.label == "main")
         .cloned()
         .ok_or(())?;
-    WebviewWindowBuilder::from_config(app, &config)
+    let _window = WebviewWindowBuilder::from_config(app, &config)
         .map_err(|_| ())?
         .build()
         .map_err(|_| ())?;
+    #[cfg(target_os = "macos")]
+    macos::prepare_window(&_window);
     shell_log(&format!("main_window_created reason={reason}"));
     Ok(())
 }
@@ -601,6 +628,11 @@ pub fn forget_window(app: &AppHandle, label: &str) {
             if matches!(sessions.sessions.is_read_only(&id), Ok(true)) {
                 let _ = sessions.sessions.close_session(&id);
             }
+        }
+        #[cfg(target_os = "macos")]
+        if label == "main" {
+            inner.editor_tabs.clear();
+            inner.dock_actions.clear();
         }
         inner.visible.remove(label);
         drop(inner);
@@ -814,6 +846,15 @@ fn reveal_path(path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{begin_external, Duration, Instant, WindowBook};
+
+    #[test]
+    fn dock_reopen_ignores_auxiliary_windows_after_the_picker_closes() {
+        assert!(super::should_reopen_main(true, 0));
+        assert!(super::should_reopen_main(false, 0));
+        assert!(super::should_reopen_main(false, 1));
+        assert!(!super::should_reopen_main(true, 1));
+        assert!(!super::should_reopen_main(true, 2));
+    }
 
     #[test]
     fn repeated_external_events_are_limited_per_path() {

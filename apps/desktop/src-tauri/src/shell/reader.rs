@@ -311,6 +311,10 @@ pub fn preview_navigate(
     if result.file_id != file_id && matches!(sessions.sessions.is_read_only(&file_id), Ok(true)) {
         let _ = sessions.sessions.close_session(&file_id);
     }
+    drop(inner);
+    if let Ok(path) = sessions.sessions.path_for_session(&result.file_id) {
+        let _ = sessions.recents.add(&path);
+    }
     Ok(result)
 }
 

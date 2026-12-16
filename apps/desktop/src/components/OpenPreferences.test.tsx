@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { OpenPreferences } from "./OpenPreferences";
+import { SystemDefaults } from "./SystemDefaults";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -106,4 +107,39 @@ it("retains the original options on platforms without a picker", async () => {
   await act(async () => root.render(<OpenPreferences locale="en" />));
   expect(host.querySelectorAll("input")).toHaveLength(4);
   expect(host.textContent).toContain("Annotate");
+});
+
+it("shows real macOS status, requests just PDF and refreshes after cancellation", async () => {
+  call
+    .mockResolvedValueOnce(1)
+    .mockResolvedValueOnce(1)
+    .mockResolvedValueOnce(3);
+  await act(async () => root.render(<SystemDefaults locale="zh-CN" />));
+  expect(call.mock.calls[0]).toEqual([
+    "system_defaults",
+    { format: undefined },
+  ]);
+  const button = host.querySelector("button")!;
+  expect(button.getAttribute("aria-label")).toContain("PDF");
+  await act(async () => button.click());
+  expect(call.mock.calls[1]).toEqual(["system_defaults", { format: "pdf" }]);
+  expect(button.disabled).toBe(false);
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(host.querySelector("button")).toBeNull();
+  expect(call).toHaveBeenCalledTimes(3);
+});
+
+it("disables unavailable types and recovers from a failed status read", async () => {
+  call.mockRejectedValueOnce(new Error()).mockResolvedValueOnce(4);
+  await act(async () => root.render(<SystemDefaults locale="en" />));
+  expect(host.querySelector('[role="alert"]')).toBeTruthy();
+  expect(host.querySelector("button")!.disabled).toBe(true);
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(host.textContent).toContain("Type unavailable");
+  expect(host.querySelectorAll("button")).toHaveLength(1);
+  expect(host.querySelector('[role="alert"]')).toBeNull();
 });

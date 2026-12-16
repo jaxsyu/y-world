@@ -87,6 +87,8 @@ pub fn register_paths(
     register_paths_impl(&state.sessions, &state.recents, paths)
 }
 
+pub(crate) const DOCUMENT_EXTENSIONS: &[&str] = &["md", "markdown", "docx", "pdf"];
+
 #[tauri::command]
 pub async fn pick_open_files(
     app: AppHandle,
@@ -95,7 +97,7 @@ pub async fn pick_open_files(
     let paths = app
         .dialog()
         .file()
-        .add_filter("Documents", &["md", "markdown", "docx", "pdf"])
+        .add_filter("Documents", DOCUMENT_EXTENSIONS)
         .blocking_pick_files();
 
     let Some(files) = paths else {

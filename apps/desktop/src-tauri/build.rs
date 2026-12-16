@@ -1,4 +1,51 @@
+fn build_appkit_bridge() {
+    use std::{env, path::PathBuf, process::Command};
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let arch = match env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
+        "aarch64" => "arm64",
+        "x86_64" => "x86_64",
+        other => panic!("Unsupported macOS architecture {other}"),
+    };
+    let mut archive = Command::new("xcrun");
+    archive
+        .args(["libtool", "-static", "-o"])
+        .arg(out.join("libyworld_mac.a"));
+    for module in ["macos_defaults", "macos_dock"] {
+        let source = format!("src/{module}.m");
+        println!("cargo:rerun-if-changed={source}");
+        let object = out.join(format!("{module}.o"));
+        let status = Command::new("xcrun")
+            .args([
+                "--sdk",
+                "macosx",
+                "clang",
+                "-arch",
+                arch,
+                "-fobjc-arc",
+                "-fblocks",
+                "-mmacosx-version-min=15.0",
+                "-O2",
+                "-c",
+                &source,
+                "-o",
+            ])
+            .arg(&object)
+            .status()
+            .expect("macOS Command Line Tools");
+        assert!(status.success(), "Could not compile {source}");
+        archive.arg(object);
+    }
+    assert!(archive.status().expect("libtool").success());
+    println!("cargo:rustc-link-search=native={}", out.display());
+    println!("cargo:rustc-link-lib=static=yworld_mac");
+    println!("cargo:rustc-link-lib=framework=AppKit");
+    println!("cargo:rustc-link-lib=framework=UniformTypeIdentifiers");
+}
+
 fn main() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        build_appkit_bridge();
+    }
     println!("cargo:rerun-if-changed=icons/dock-icon.png");
     println!("cargo:rerun-if-changed=icons/icon.icns");
     println!("cargo:rerun-if-env-changed=YWORLD_OPEN_PROBE");
@@ -38,6 +85,9 @@ fn main() {
             "preview_external",
             "preview_image",
             "preview_prompt",
+            "system_defaults",
+            "sync_dock_tabs",
+            "take_dock_actions",
             "get_open_preferences",
             "preview_ready",
             "preview_show",

@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
@@ -18,8 +19,17 @@ struct RecentsFile {
     entries: Vec<RecentEntryDto>,
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) enum RecentChange<'a> {
+    Opened(&'a Path),
+    Forgotten(&'a Path),
+}
+
 pub struct RecentsStore {
+    #[cfg(target_os = "macos")]
+    pub(crate) on_change: std::sync::OnceLock<fn(RecentChange<'_>)>,
     path: PathBuf,
+    access: Mutex<()>,
 }
 
 impl RecentsStore {
@@ -27,10 +37,18 @@ impl RecentsStore {
         let _ = fs::create_dir_all(&app_data_dir);
         Self {
             path: app_data_dir.join("recents.json"),
+            access: Mutex::new(()),
+            #[cfg(target_os = "macos")]
+            on_change: Default::default(),
         }
     }
 
     pub fn list(&self) -> Result<Vec<RecentEntryDto>, std::io::Error> {
+        let _access = self.access.lock().unwrap();
+        self.read_entries()
+    }
+
+    fn read_entries(&self) -> Result<Vec<RecentEntryDto>, std::io::Error> {
         let file = match fs::read_to_string(&self.path) {
             Ok(s) => s,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -59,7 +77,8 @@ impl RecentsStore {
             .to_string();
         let now = chrono::Utc::now().timestamp();
 
-        let mut entries = self.list().unwrap_or_default();
+        let _access = self.access.lock().unwrap();
+        let mut entries = self.read_entries()?;
         entries.retain(|e| e.path != path_str);
         entries.insert(
             0,
@@ -72,7 +91,12 @@ impl RecentsStore {
         entries.truncate(MAX_RECENTS);
 
         let file = RecentsFile { entries };
-        self.write_entries(&file)
+        self.write_entries(&file)?;
+        #[cfg(target_os = "macos")]
+        if let Some(notify) = self.on_change.get() {
+            notify(RecentChange::Opened(&canonical));
+        }
+        Ok(())
     }
 
     /// Remove one normalized path from the list. Does not touch the file on disk.
@@ -82,9 +106,15 @@ impl RecentsStore {
             .unwrap_or_else(|_| file_path.to_path_buf());
         let path_str = canonical.to_string_lossy().into_owned();
         let raw = file_path.to_string_lossy().into_owned();
-        let mut entries = self.list().unwrap_or_default();
+        let _access = self.access.lock().unwrap();
+        let mut entries = self.read_entries()?;
         entries.retain(|entry| entry.path != path_str && entry.path != raw);
-        self.write_entries(&RecentsFile { entries })
+        self.write_entries(&RecentsFile { entries })?;
+        #[cfg(target_os = "macos")]
+        if let Some(notify) = self.on_change.get() {
+            notify(RecentChange::Forgotten(&canonical));
+        }
+        Ok(())
     }
 
     fn write_entries(&self, file: &RecentsFile) -> Result<(), std::io::Error> {
@@ -97,6 +127,38 @@ impl RecentsStore {
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_successful_recent_changes_are_published() {
+        static EVENTS: Mutex<Vec<(bool, PathBuf)>> = Mutex::new(Vec::new());
+        let dir = TempDir::new().unwrap();
+        let store = RecentsStore::new(dir.path().join("data"));
+        store
+            .on_change
+            .set(|change| {
+                let event = match change {
+                    RecentChange::Opened(path) => (true, path.to_owned()),
+                    RecentChange::Forgotten(path) => (false, path.to_owned()),
+                };
+                EVENTS.lock().unwrap().push(event);
+            })
+            .unwrap();
+        let doc = dir.path().join("测试 #1.md");
+        store.add(&doc).unwrap();
+        fs::write(&doc, b"# hello").unwrap();
+        store.add(&doc).unwrap();
+        store.forget(&doc).unwrap();
+        let canonical = doc.canonicalize().unwrap();
+        fs::remove_file(&store.path).unwrap();
+        fs::create_dir(&store.path).unwrap();
+        assert!(store.add(&doc).is_err());
+        assert!(store.forget(&doc).is_err());
+        assert_eq!(
+            *EVENTS.lock().unwrap(),
+            vec![(true, canonical.clone()), (false, canonical)]
+        );
+    }
 
     #[test]
     fn recents_roundtrip_and_dedup() {
