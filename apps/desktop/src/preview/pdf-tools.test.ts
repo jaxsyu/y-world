@@ -12,6 +12,7 @@ const hit = {
 };
 const reader: Reader = {
   ratios: Array(120).fill(1.25),
+  signature: "none" as const,
   canCopy: true,
   geometry: vi.fn(),
   copy: vi.fn(),

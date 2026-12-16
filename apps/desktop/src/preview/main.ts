@@ -260,7 +260,8 @@ async function showFile(id: string, fragment = "") {
   const pdf = meta.format === "pdf";
   document.querySelector<HTMLElement>(".zoom")!.hidden = pdf;
   button("edit").textContent = pdf ? "进入批注" : "在 Yworld 中编辑";
-  button("edit").disabled = button("more").disabled = false;
+  button("edit").disabled = button("prompt-edit").disabled = pdf;
+  button("more").disabled = false;
   button("find").disabled = meta.format !== "markdown";
   el("prompt-edit").textContent = pdf ? "直接批注" : "直接编辑";
   el("prompt-app").hidden = !navigator.platform.startsWith("Mac");
@@ -489,7 +490,7 @@ button("reveal").onclick = () => {
   );
 };
 async function edit() {
-  if (busy || !fileId) return;
+  if (busy || !fileId || button("edit").disabled) return;
   closeMenu();
   busy = true;
   const title = button("edit").textContent;

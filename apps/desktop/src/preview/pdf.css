@@ -157,3 +157,52 @@
     box-shadow: 0 6px 16px #0002;
   }
 }
+.pdf-password {
+  width: min(100%, 380px);
+  margin: 10vh auto 0;
+  padding: 24px;
+  text-align: right;
+  background: var(--bg-elevated);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font:
+    14px/1.6 system-ui,
+    sans-serif;
+}
+.pdf-password label {
+  display: block;
+  text-align: left;
+  font-size: 17px;
+  font-weight: 600;
+}
+.pdf-password input {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  margin: 16px 0 8px;
+  font-size: 15px;
+  font-weight: 400;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.pdf-password [role="status"] {
+  text-align: left;
+  margin-bottom: 20px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.pdf-password button:last-child {
+  margin-left: 8px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  padding: 6px 14px;
+}
+#pdf-security {
+  text-align: center;
+  font-size: 13px;
+  padding: 7px 14px;
+  background: var(--sidebar-chip);
+  border-bottom: 1px solid var(--accent);
+}

@@ -7,6 +7,7 @@ let controller: AbortController;
 let host: HTMLElement;
 const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 0));
 const text = {
+  signature: "none" as const,
   canCopy: true,
   geometry: vi.fn(async () => ({
     length: 0,

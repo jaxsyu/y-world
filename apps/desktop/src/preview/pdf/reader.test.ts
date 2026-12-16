@@ -5,6 +5,8 @@ import { openReader, coordinates } from "./reader";
 vi.mock("@embedpdf/engine", () => ({
   resolveDefaultWasmSource: vi.fn(async () => ({ wasmUrl: "/local.wasm" })),
   localEngine: vi.fn(),
+  EngineErrorCode: { DocPasswordIncorrect: "DocPasswordIncorrect" },
+  EngineError: { is: (value: unknown, code: string) => value === code },
 }));
 
 afterEach(() => {
@@ -30,10 +32,19 @@ function setup() {
   }));
   vi.stubGlobal("ImageData", class {});
   const doc = {
+    signatures: {
+      list: vi.fn(() => ({
+        abortWith: async () => ({
+          chainValid: true,
+          signatures: [] as { signed: boolean }[],
+        }),
+      })),
+    },
     security: {
       state: { permissions: { known: true, flags: { copy: true } } },
       allows: () => true,
-      passwordPrompt: { state: "none" },
+      passwordPrompt: { state: "none", incorrect: false },
+      unlock: vi.fn(),
     },
     pages: {
       list: async () => ({
@@ -70,6 +81,7 @@ it("opens with read scopes and retains the worker until navigation", async () =>
         "doc.text.select",
         "doc.text.search",
         "doc.text.copy",
+        "doc.forms.read",
       ],
     },
   );
@@ -161,3 +173,97 @@ it.each(["unknown", "restricted", "engine-denied"])(
     controller.abort();
   },
 );
+
+it("retries a wrong password on the same worker before reading pages or signatures", async () => {
+  const { doc, engine, terminate } = setup();
+  const controller = new AbortController();
+  const prompt = doc.security.passwordPrompt;
+  prompt.state = "required";
+  const ask = vi.fn(async (incorrect: boolean) => {
+    expect(doc.signatures.list).not.toHaveBeenCalled();
+    return incorrect ? " correct " : "wrong";
+  });
+  doc.security.unlock
+    .mockImplementationOnce(() => ({
+      abortWith: async () => {
+        prompt.incorrect = true;
+        throw "DocPasswordIncorrect";
+      },
+    }))
+    .mockImplementationOnce(() => ({
+      abortWith: async () => {
+        prompt.state = "none";
+      },
+    }));
+  const reader = await openReader(new ArrayBuffer(1), controller.signal, ask);
+  expect(reader?.ratios).toEqual([2]);
+  expect(ask.mock.calls).toEqual([[false], [true]]);
+  expect(doc.security.unlock).toHaveBeenLastCalledWith({
+    password: " correct ",
+  });
+  expect(engine.open).toHaveBeenCalledOnce();
+  expect(doc.signatures.list).toHaveBeenCalledOnce();
+  controller.abort();
+  await vi.waitFor(() => expect(terminate).toHaveBeenCalledOnce());
+});
+
+it("does not treat other engine errors as an invitation to retry the password", async () => {
+  const { doc, terminate } = setup();
+  doc.security.passwordPrompt = { state: "required", incorrect: true };
+  doc.security.unlock.mockReturnValue({
+    abortWith: async () => {
+      throw new Error("unavailable");
+    },
+  });
+  const ask = vi.fn(async () => "sample");
+  await expect(
+    openReader(new ArrayBuffer(1), new AbortController().signal, ask),
+  ).rejects.toThrow("unavailable");
+  expect(ask).toHaveBeenCalledOnce();
+  expect(terminate).toHaveBeenCalledOnce();
+});
+
+it.each(["cancel", "navigate"])(
+  "closes the locked worker on %s without attempting unlock",
+  async (mode) => {
+    const { doc, terminate } = setup();
+    const controller = new AbortController();
+    doc.security.passwordPrompt.state = "required";
+    const opening = openReader(
+      new ArrayBuffer(1),
+      controller.signal,
+      async () => {
+        if (mode === "navigate") controller.abort();
+        return null;
+      },
+    );
+    if (mode === "navigate") await expect(opening).rejects.toThrow();
+    else expect(await opening).toBeNull();
+    await vi.waitFor(() => expect(terminate).toHaveBeenCalledOnce());
+    expect(doc.security.unlock).not.toHaveBeenCalled();
+    expect(doc.signatures.list).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  ["signed", "present"],
+  ["empty", "none"],
+  ["invalid-chain", "unknown"],
+  ["unavailable", "unknown"],
+])("only exposes signature presence for %s", async (mode, expected) => {
+  const { doc } = setup();
+  const controller = new AbortController();
+  doc.signatures.list.mockReturnValue({
+    abortWith: async () => {
+      if (mode === "unavailable") throw new Error("failed");
+      return {
+        chainValid: mode !== "invalid-chain",
+        signatures: [{ signed: mode === "signed", signer: "private" }],
+      };
+    },
+  });
+  const result = await openReader(new ArrayBuffer(1), controller.signal);
+  expect(result?.signature).toBe(expected);
+  expect(JSON.stringify(result)).not.toContain("private");
+  controller.abort();
+});

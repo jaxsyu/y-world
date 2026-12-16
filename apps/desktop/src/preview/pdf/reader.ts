@@ -1,4 +1,9 @@
-import { localEngine, resolveDefaultWasmSource } from "@embedpdf/engine";
+import {
+  EngineError,
+  EngineErrorCode,
+  localEngine,
+  resolveDefaultWasmSource,
+} from "@embedpdf/engine";
 import workerUrl from "@embedpdf/engine/workers/embedpdf-worker.js?url";
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -44,7 +49,11 @@ export function coordinates(
 
 // Expose only read operations to the caller. No document handle,
 // action interpreter, editor plugins or IPC in this independent build.
-export async function openReader(bytes: ArrayBuffer, signal: AbortSignal) {
+export async function openReader(
+  bytes: ArrayBuffer,
+  signal: AbortSignal,
+  password?: (incorrect: boolean) => Promise<string | null>,
+) {
   const wasm = await resolveDefaultWasmSource({});
   signal.throwIfAborted();
   const worker = new Worker(workerUrl, { type: "module" });
@@ -90,14 +99,27 @@ export async function openReader(bytes: ArrayBuffer, signal: AbortSignal) {
           "doc.text.select",
           "doc.text.search",
           "doc.text.copy",
+          "doc.forms.read", // Required by signatures.list, no form actions.
         ],
       },
     );
     signal.throwIfAborted();
     close = () => doc.close();
-    if (doc.security.passwordPrompt.state === "required") {
-      await dispose();
-      return null;
+    while (doc.security.passwordPrompt.state === "required") {
+      const value = await password?.(doc.security.passwordPrompt.incorrect);
+      signal.throwIfAborted();
+      if (value == null) {
+        await dispose();
+        return null;
+      }
+      try {
+        await doc.security.unlock({ password: value }).abortWith(signal);
+      } catch (error) {
+        signal.throwIfAborted();
+        if (!EngineError.is(error, EngineErrorCode.DocPasswordIncorrect))
+          throw error;
+      }
+      signal.throwIfAborted();
     }
     const { pages } = await doc.pages.list();
     signal.throwIfAborted();
@@ -119,7 +141,20 @@ export async function openReader(bytes: ArrayBuffer, signal: AbortSignal) {
       permissions.known &&
       permissions.flags?.copy === true &&
       doc.security.allows("doc.text.copy");
+    // A populated signature field is not proof of authenticity. Do not
+    // export signer metadata, revision bytes or empty signature fields.
+    let signature: "present" | "none" | "unknown" = "unknown";
+    try {
+      const snapshot = await doc.signatures.list().abortWith(signal);
+      if (snapshot.signatures.some((entry) => entry.signed))
+        signature = "present";
+      else if (snapshot.chainValid) signature = "none";
+    } catch {
+      // A failed signature read must not prevent read-only viewing.
+    }
+    signal.throwIfAborted();
     return {
+      signature,
       ratios,
       canCopy,
       async geometry(index: number, job: AbortSignal) {
