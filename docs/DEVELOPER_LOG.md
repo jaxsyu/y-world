@@ -4,6 +4,15 @@ Chronological notes for humans and agents. **Todo** sections track open work; mo
 
 ---
 
+## 2026-12-16 — Dock 图标大小与圆角通过验收，完成原生性能对照
+
+用户确认图标大小和圆角通过验收，授权本地提交。高风险，涉及原有应用包写入路径。见[发布说明 §6](./RELEASE_macOS.md#6-应用图标macos-dock)和[原生性能对照](./PREVIEW_RELEASE_BASELINE.md)。
+
+- macOS release 将运行时图标初始化限制为每进程一次。macOS 14 起使用包内 ICNS 显示退出后的图标。针对 12 月 9 日记录的 Ventura 13 方角问题，仅在可写、无包签名目录且无自定义图标的标准应用包上尝试兼容写入。保留已有图标，升级时完整替换旧包。
+- 以系统「终端」为参照，PNG 和 ICNS 的 1024 像素画布内主体宽高各 824 像素。刷新脚本只更新 macOS 资源。校验脚本检查 10 个 ICNS 规格、圆角与 PNG 一致性，已验证可拦截两份旧资源。
+- Apple M1、8 GiB、macOS 15.8.4 arm64。独立 release 包优化前后各 48 次启动、96 次打开。图标处理间隔中位数从 438 降至 62.5 ms，16 组冷首屏中位数缩短 300–427 ms，热首屏差值中位数为零。复测前后应用包和 17 份样本一致。只读副本启停前后本地签名严格校验通过。首次用系统接口提取 1024 像素图标时个别结果仅含半透明轮廓，后续读取正常。未在 Ventura 13 实机复测，未测单窗口关闭后的内存回落。
+- pnpm typecheck、lint、test、build:vite、check:chunks、Tauri release 打包与 git diff --check 通过。前端 254 项通过，保留既有 Markdown lint 警告。cargo test --lib 68 项通过、2 项忽略，开发与 release 严格 Clippy 通过。
+
 ## 2026-12-16 — PDF 批注保存、连续手写与撤销状态通过 macOS 验收
 
 用户确认独立调试包验收通过，授权本地提交。高风险。沿用 Rust 代次、指纹、备份、原子保存和冲突检查，未改权限、依赖或 Rust 代码。

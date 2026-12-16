@@ -32,7 +32,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
   "NSImage",
   "NSWorkspace",
 ] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["NSData", "NSString"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSData", "NSFileManager", "NSString"] }
 
 [dev-dependencies]
 tempfile = "3"

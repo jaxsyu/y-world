@@ -1,6 +1,6 @@
 mod commands;
 mod file_service;
-#[cfg(all(target_os = "macos", not(debug_assertions)))]
+#[cfg(all(target_os = "macos", any(not(debug_assertions), test)))]
 mod macos_dock_icon;
 mod open_route;
 pub mod perf;
